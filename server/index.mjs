@@ -900,7 +900,7 @@ function panelOut() {
   const top = Math.max(tight(limitsOut()?.windows), tight(cx?.windows), ag2?.rows?.[0]?.pct || 0);
   const working = list.filter((s) => s.status === 'work').length, waiting = list.filter((s) => s.status === 'wait').length;
   // the requests held now, for the notification banners (a risky command gets no "allow" there: the office asks twice)
-  const held = [...pending.values()].map((p) => ({ id: p.id, kind: p.kind || 'perm', sess: p.sess, name: p.name, tool: p.tool, detail: clip(oneLine(p.kind === 'plan' ? p.detail : p.kind === 'ask' ? p.questions?.[0]?.question || '' : `${p.label}: ${p.detail}`), 120), risky: (p.kind || 'perm') === 'perm' && !!dangerKey(p), until: p.until }));
+  const held = [...pending.values()].map((p) => ({ id: p.id, kind: p.kind || 'perm', sess: p.sess, name: p.name, tool: p.tool, detail: clip(oneLine(p.kind === 'plan' ? p.detail : p.kind === 'ask' ? p.questions?.[0]?.question || '' : `${p.label}: ${p.detail}`), 120), risky: (p.kind || 'perm') === 'perm' && !!(p.risky || dangerKey(p)), until: p.until }));
   return { ok: true, working, waiting, held, level: top >= 95 ? 'critical' : top >= 80 ? 'warn' : 'ok', sessions: list,
     summary: [working && tr('panel.working', { n: working }), waiting && tr('panel.waiting', { n: waiting })].filter(Boolean).join(' · ') || tr('panel.quiet'),
     words: { allow: tr('panel.bar.allow'), deny: tr('panel.bar.deny'), ide: tr('panel.bar.ide'), answer: tr('panel.bar.answer'), window: tr('panel.bar.window'), plan: tr('panel.bar.plan'), wait: tr('panel.bar.wait'), done: tr('panel.bar.done'), open: tr('panel.open3d'), list: tr('panel.open2d'), quit: tr('panel.bar.quit'), off: tr('panel.offline') } };
@@ -1116,7 +1116,7 @@ const server = http.createServer((req, res) => {
       const p = pending.get(String(b.id || ''));
       let CHOICES = { perm: ['allow', 'always', 'deny'], ask: p?.headless ? ['answer', 'deny'] : ['answer', 'skip'], plan: p?.headless ? ['approve', 'revise'] : ['approve', 'revise', 'skip'] }[p?.kind || 'perm'];
       if (p?.agent && p.agent !== 'claude' && (p.kind || 'perm') === 'perm') CHOICES = ['allow', 'deny'];
-      if (phone && p) CHOICES = (p.kind || 'perm') !== 'perm' ? CHOICES : dangerKey(p) ? (p.headless ? ['deny'] : ['deny', 'skip']) : (p.headless ? ['allow', 'deny'] : ['allow', 'deny', 'skip']);
+      if (phone && p) CHOICES = (p.kind || 'perm') !== 'perm' ? CHOICES : (p.risky || dangerKey(p)) ? (p.headless ? ['deny'] : ['deny', 'skip']) : (p.headless ? ['allow', 'deny'] : ['allow', 'deny', 'skip']);
       if (phone && p && !CHOICES.includes(b.choice)) { json(res, 403, { ok: false, message: tr('server.api.riskyOnMac') }); return; }
       if (!p) { const r = released.get(String(b.id || '')); json(res, 404, { ok: false, message: r ? tr('server.api.wentBack', { time: hhmmOf(r.at), why: tr(`server.api.why.${r.why}`) }) : tr('server.api.expired') }); return; }
       if (!CHOICES.includes(b.choice)) { json(res, 404, { ok: false, message: tr('server.api.expired') }); return; }
@@ -1333,7 +1333,7 @@ const server = http.createServer((req, res) => {
     withJson(req, res, (b) => {
       const p = pending.get(String(b?.id || '')), choice = b?.choice;
       if (!p || (p.kind || 'perm') !== 'perm' || !['allow', 'deny', 'skip'].includes(choice)) { json(res, 404, { ok: false, message: tr('server.api.expired') }); return; }
-      if (choice === 'allow' && dangerKey(p)) { json(res, 403, { ok: false, message: tr('server.api.riskyOnMac') }); return; }   // (a risky command: two clicks, in the office)
+      if (choice === 'allow' && (p.risky || dangerKey(p))) { json(res, 403, { ok: false, message: tr('server.api.riskyOnMac') }); return; }   // (a risky command: two clicks, in the office)
       if (choice === 'skip') giveBack(p.id, 'skip'); else settlePerm(p.id, JSON.stringify(permDecision(p, choice)));
       fsp.appendFile(ACTION_LOG, `${new Date().toISOString()} notification perm ${choice} ${p.name} ${p.tool} ${p.detail.slice(0, 120)}\n`).catch(() => {});
       json(res, 200, { ok: true });
