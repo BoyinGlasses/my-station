@@ -29,7 +29,7 @@ export function encrypt({ p256dh, auth }, plain, { salt = crypto.randomBytes(16)
 }
 
 /** { publicKey, count(), has(endpoint), add(sub, ua), remove(endpoint), notify(msg), test(endpoint) } */
-export function createPush({ dataDir, subject = 'mailto:my-office@users.noreply.github.com', log = () => {} }) {
+export function createPush({ dataDir, subject = 'mailto:my-office@users.noreply.github.com', log = () => {}, isOffline = () => false }) {
   const KEYS = path.join(dataDir, 'vapid.json'), SUBS = path.join(dataDir, 'push.json');
   const read = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
   let keys = read(KEYS);
@@ -77,8 +77,8 @@ export function createPush({ dataDir, subject = 'mailto:my-office@users.noreply.
     },
     remove(endpoint) { const n = subs.length; subs = subs.filter((s) => s.endpoint !== endpoint); if (subs.length !== n) save(); },
     /** to every phone: { title, body, tag, url, urgent } */
-    notify: (msg) => Promise.all(subs.map((s) => send(s, msg))),
+    notify: (msg) => (isOffline() ? Promise.resolve([]) : Promise.all(subs.map((s) => send(s, msg)))),
     /** to one phone (or all, no endpoint): the statuses */
-    test: (endpoint, msg) => Promise.all(subs.filter((s) => !endpoint || s.endpoint === endpoint).map((s) => send(s, msg))),
+    test: (endpoint, msg) => (isOffline() ? Promise.resolve([]) : Promise.all(subs.filter((s) => !endpoint || s.endpoint === endpoint).map((s) => send(s, msg)))),
   };
 }
