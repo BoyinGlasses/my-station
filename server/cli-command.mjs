@@ -1,5 +1,5 @@
 // Resolve npm and Windows command shims without invoking a shell or choosing another installed CLI,
-// plus cached CLI discovery across Claude Code, Codex, OpenCode, Antigravity, and ZCode.
+// plus cached CLI discovery across Claude Code, Codex, OpenCode, and Antigravity.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -86,21 +86,6 @@ export function createBinFinder({ home = os.homedir(), env = process.env } = {})
     return isFile(installed) ? asProto(installed, 'acp') : null;
   });
 
-  const findZCode = () => cachedBin('zcode', 'OFFICE_ZCODE_BIN', () => {
-    const override = env.OFFICE_ZCODE_BIN;
-    if (override && isFile(override)) return asProto(override);
-    const resources = process.platform === 'win32' ? path.join(env.LOCALAPPDATA || '', 'Programs', 'ZCode', 'resources') : process.platform === 'darwin' ? '/Applications/ZCode.app/Contents/Resources' : '';
-    if (resources) {
-      const script = path.join(resources, 'glm', 'zcode.cjs'), config = path.join(resources, 'config', 'provider', 'zcode-builtin.json');
-      if (isFile(script) && isFile(config)) return { ...asProto(script), env: { ZCODE_BUILTIN_PROVIDER_CONFIG_FILE: config } };
-    }
-    const exe = process.platform === 'win32' ? 'zcode.exe' : 'zcode';
-    for (const d of String(env.PATH || '').split(path.delimiter).filter(Boolean)) {
-      if (isFile(path.join(d, exe))) return asProto(path.join(d, exe));
-    }
-    return null;
-  });
-
   const findClaude = () => {
     if (claudeBin && fs.existsSync(claudeBin.file)) return claudeBin;
     const exe = process.platform === 'win32' ? 'claude.exe' : 'claude';
@@ -124,5 +109,5 @@ export function createBinFinder({ home = os.homedir(), env = process.env } = {})
     return (claudeBin = best ? { file: best, onPath: false } : null);
   };
 
-  return { findClaude, findCodex, findOpenCode, findAntigravity, findZCode };
+  return { findClaude, findCodex, findOpenCode, findAntigravity };
 }

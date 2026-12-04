@@ -23,9 +23,7 @@ test('agent sessions stay isolated and Codex and OpenCode tasks fork then resume
   const fakeAgy = path.join(dir, 'agy.mjs');
   fs.writeFileSync(fakeOpenCode, `if(process.argv[2]==='models'){console.log('custom/model');process.exit(0)}\n` + fs.readFileSync(fakeOpenCode, 'utf8'));
   fs.writeFileSync(fakeAgy, `import {serveFakeAgent} from ${JSON.stringify(rpcFixture)};await serveFakeAgent({agent:'antigravity',sid:'agy-owned',answer:'Antigravity finished',capture:process.env.OFFICE_DATA_DIR+'/agy-call.jsonl'});`);
-  const fakeZcode = path.join(dir, 'zcode.mjs');
-  fs.writeFileSync(fakeZcode, `import fs from 'node:fs';fs.appendFileSync(process.env.OFFICE_DATA_DIR+'/zcode-call.jsonl',JSON.stringify({args:process.argv.slice(2)})+'\\n');console.log(JSON.stringify({type:'result',sessionId:'sess_owned',response:'ZCode finished'}));`);
-  const proc = spawn(process.execPath, ['server/index.mjs'], { env: { ...process.env, HOME: dir, USERPROFILE: dir, OFFICE_NO_NEXT: '1', OFFICE_AG_DIRS: conversations, OFFICE_PORT: String(port), OFFICE_DATA_DIR: dir, OFFICE_HOST: '127.0.0.1', OFFICE_TRANSLATE: '0', OFFICE_CLAUDE_BIN: fake, OFFICE_CODEX_BIN: fake, OFFICE_OPENCODE_BIN: fakeOpenCode, OFFICE_ANTIGRAVITY_BIN: fakeAgy, OFFICE_ZCODE_BIN: fakeZcode, CLAUDE_CONFIG_DIR: path.join(dir, 'claude'), CODEX_HOME: path.join(dir, 'codex') }, stdio: 'ignore' });
+  const proc = spawn(process.execPath, ['server/index.mjs'], { env: { ...process.env, HOME: dir, USERPROFILE: dir, OFFICE_NO_NEXT: '1', OFFICE_AG_DIRS: conversations, OFFICE_PORT: String(port), OFFICE_DATA_DIR: dir, OFFICE_HOST: '127.0.0.1', OFFICE_TRANSLATE: '0', OFFICE_CLAUDE_BIN: fake, OFFICE_CODEX_BIN: fake, OFFICE_OPENCODE_BIN: fakeOpenCode, OFFICE_ANTIGRAVITY_BIN: fakeAgy, CLAUDE_CONFIG_DIR: path.join(dir, 'claude'), CODEX_HOME: path.join(dir, 'codex') }, stdio: 'ignore' });
   const base = `http://127.0.0.1:${port}`;
   const send = (event) => fetch(`${base}/event`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(event) });
   const snapshot = async () => (await (await fetch(`${base}/api/live`)).json()).msgs[0];
@@ -65,26 +63,25 @@ test('agent sessions stay isolated and Codex and OpenCode tasks fork then resume
     await post('/api/perm', { id: request.id, choice: 'deny' });
     assert.equal((await (await heldDeny).json()).hookSpecificOutput.decision.behavior, 'deny');
     await post('/api/presence', { page: 'test', focused: false });
-    await send({ agent: 'zcode', session_id: 'same', hook_event_name: 'UserPromptSubmit', cwd: dir, prompt: 'work on ZCode' });
     await send({ agent: 'opencode', session_id: 'same', hook_event_name: 'UserPromptSubmit', cwd: dir, prompt: 'work on OpenCode' });
     await send({ agent: 'antigravity', conversationId: 'same', hook_event_name: 'PreInvocation', workspacePaths: [dir], lastUserInput: 'work on Antigravity' });
     for (let i = 0; i < 50; i++) {
       snap = await snapshot();
-      if (snap.sessions.length === 5 && ['zcode', 'opencode', 'antigravity'].every((agent) => snap.sessions.some((s) => s.agent === agent))) break;
+      if (snap.sessions.length === 4 && ['opencode', 'antigravity'].every((agent) => snap.sessions.some((s) => s.agent === agent))) break;
       await new Promise((r) => setTimeout(r, 100));
     }
-    for (const agent of ['zcode', 'opencode', 'antigravity']) {
+    for (const agent of ['opencode', 'antigravity']) {
       const session = snap.sessions.find((s) => s.agent === agent);
       assert.equal(session?.status, 'work');
       assert.equal(session.acct, null);
       assert.equal(session.cache, null);
     }
-    assert.equal(snap.sessions.length, 5);
+    assert.equal(snap.sessions.length, 4);
     // Upstream's conversation-file watcher and the fork's native hooks share one identity.
     fs.writeFileSync(path.join(conversations, 'same.db'), 'active');
     await new Promise((resolve) => setTimeout(resolve, 3200));
     snap = await snapshot();
-    assert.equal(snap.sessions.length, 5);
+    assert.equal(snap.sessions.length, 4);
     assert.equal(snap.sessions.filter((s) => s.sid === 'antigravity:same').length, 1);
     const settings = await (await fetch(`${base}/api/models`)).json();
     assert.equal(settings.ok, true);
@@ -235,30 +232,6 @@ test('agent sessions stay isolated and Codex and OpenCode tasks fork then resume
       await new Promise((r) => setTimeout(r, 100));
     }
     assert.ok(chat.some((m) => m.tag === 'antigravity' && m.name === 'Antigravity' && m.text === 'Antigravity finished'));
-    const zRun = await fetch(`${base}/api/tasks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dir, agent: 'zcode', text: 'new zcode task', fresh: true }) });
-    assert.equal(zRun.status, 200);
-    for (let i = 0; i < 50 && !fs.existsSync(path.join(dir, 'zcode-call.jsonl')); i++) await new Promise((r) => setTimeout(r, 100));
-    const zCall = JSON.parse(fs.readFileSync(path.join(dir, 'zcode-call.jsonl'), 'utf8').split('\n')[0]);
-    assert.deepEqual(zCall.args, ['--output-format', 'stream-json', '--mode', 'build', '--disallowed-tools', 'CreateWorkflow,AmendWorkflow', '-p', 'new zcode task']);
-    for (let i = 0; i < 50; i++) {
-      if ((await (await fetch(`${base}/api/tasks`)).json()).running.length === 0) break;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    const zNext = await fetch(`${base}/api/tasks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dir, agent: 'zcode', text: 'continue zcode', fresh: false }) });
-    assert.equal(zNext.status, 200);
-    let zCalls = [];
-    for (let i = 0; i < 50; i++) {
-      zCalls = fs.readFileSync(path.join(dir, 'zcode-call.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
-      if (zCalls.length === 2) break;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    assert.deepEqual(zCalls[1].args, ['--output-format', 'stream-json', '--mode', 'build', '--disallowed-tools', 'CreateWorkflow,AmendWorkflow', '--resume', 'sess_owned', '-p', 'continue zcode']);
-    for (let i = 0; i < 50; i++) {
-      chat = (await (await fetch(`${base}/api/chat`)).json()).msgs;
-      if (chat.some((m) => m.tag === 'zcode' && m.name === 'ZCode' && m.text === 'ZCode finished')) break;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    assert.ok(chat.some((m) => m.tag === 'zcode' && m.name === 'ZCode' && m.text === 'ZCode finished'));
     for (let i = 0; i < 50; i++) {
       if ((await (await fetch(`${base}/api/tasks`)).json()).running.length === 0) break;
       await new Promise((r) => setTimeout(r, 100));

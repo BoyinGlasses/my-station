@@ -23,7 +23,7 @@ const WATCH_MS = 8000;   // how often background sessions are looked at while on
     the office's switch and settings) or null; onBg(task, what, detail): 'started' | 'fallback' (why) | a phase it moved to
     ('work' | 'wait', what it waits for). printSettings(task): the `--settings` a `-p` run gets (the office told which
     session it is and where its inbox is: server/steer.mjs), or nothing. */
-export function createTasks({ dataDir, claude, codex = () => null, opencode = () => null, antigravity = () => null, zcode = () => null, env, onStart, onStep, onDone, onBg, onEvent, onPermission, bg = null, printSettings = null, max = 3, perHour = 12, watchMs = WATCH_MS }) {
+export function createTasks({ dataDir, claude, codex = () => null, opencode = () => null, antigravity = () => null, env, onStart, onStep, onDone, onBg, onEvent, onPermission, bg = null, printSettings = null, max = 3, perHour = 12, watchMs = WATCH_MS }) {
   const running = new Map(), recent = [];   // id -> task; when the last ones started (the hourly cap)
   const binds = new Map();   // a background session's short id -> { sid, inbox }, told before its task knew the short id
   const imgDir = path.join(dataDir, 'task-images');
@@ -36,10 +36,10 @@ export function createTasks({ dataDir, claude, codex = () => null, opencode = ()
     const now = Date.now(); while (recent.length && now - recent[0] > 3600e3) recent.shift();
     if (recent.length >= perHour) return { ok: false, code: 'tooMany' };
     const agent = from?.agent || 'claude';
-    if (typeof model !== 'string' || (model && (!/^[a-zA-Z0-9][a-zA-Z0-9._:/#-]{0,199}$/.test(model) || agent === 'zcode'))) return { ok: false, code: 'badModel' };
-    if (!['claude', 'codex', 'opencode', 'antigravity', 'zcode'].includes(agent) || (['antigravity', 'zcode'].includes(agent) && from?.fork)) return { ok: false, code: 'noAgent' };
-    const bin = (agent === 'codex' ? codex : agent === 'opencode' ? opencode : agent === 'antigravity' ? antigravity : agent === 'zcode' ? zcode : claude)();
-    if (!bin || (!['claude', 'zcode'].includes(agent) && !bin.protocol)) return { ok: false, code: agent === 'claude' ? 'noClaude' : 'noAgent' };
+    if (typeof model !== 'string' || (model && !/^[a-zA-Z0-9][a-zA-Z0-9._:/#-]{0,199}$/.test(model))) return { ok: false, code: 'badModel' };
+    if (!['claude', 'codex', 'opencode', 'antigravity'].includes(agent) || (agent === 'antigravity' && from?.fork)) return { ok: false, code: 'noAgent' };
+    const bin = (agent === 'codex' ? codex : agent === 'opencode' ? opencode : agent === 'antigravity' ? antigravity : claude)();
+    if (!bin || (agent !== 'claude' && !bin.protocol)) return { ok: false, code: agent === 'claude' ? 'noClaude' : 'noAgent' };
     if (!dir || !fs.existsSync(dir)) return { ok: false, code: 'noDir' };
     const id = `${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`, files = [];
     for (const [i, d] of images.slice(0, MAX_IMAGES).entries()) {
@@ -63,13 +63,11 @@ export function createTasks({ dataDir, claude, codex = () => null, opencode = ()
     return { ok: true, task: pub(t) };
   }
   function runPrint(t) {
-    const { from, system, agent, files, model, prompt } = t;
+    const { from, system, agent, model, prompt } = t;
     const modelArgs = model ? ['--model', model] : [];
     const set = agent === 'claude' ? printSettings?.(t) : null;
     // (from.fork false: carry on that very conversation, one this office started for you, instead of a branch of it)
-    const args = agent === 'zcode'
-      ? ['--output-format', 'stream-json', '--mode', 'build', '--disallowed-tools', 'CreateWorkflow,AmendWorkflow', ...(from?.sid ? ['--resume', from.sid] : []), ...files.flatMap((f) => ['--attach', f]), '-p', prompt]
-      : ['-p', prompt, '--output-format', 'stream-json', '--verbose', ...modelArgs, ...(from?.sid ? ['--resume', from.sid, ...(from.fork === false ? [] : ['--fork-session'])] : []), ...(system ? ['--append-system-prompt', system] : []), ...(set ? ['--settings', set] : [])];
+    const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', ...modelArgs, ...(from?.sid ? ['--resume', from.sid, ...(from.fork === false ? [] : ['--fork-session'])] : []), ...(system ? ['--append-system-prompt', system] : []), ...(set ? ['--settings', set] : [])];
     let proc;
     try { proc = spawn(t.bin.file, [...(t.bin.args || []), ...args], { cwd: t.dir, env: t.env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true }); }
     catch { return false; }
@@ -78,11 +76,6 @@ export function createTasks({ dataDir, claude, codex = () => null, opencode = ()
     const onLine = (line) => {
       try {
         const j = JSON.parse(line);
-        if (agent === 'zcode') {
-          if (j.sessionId) t.sid = String(j.sessionId);
-          if (j.type === 'result') t.result = String(j.response || '').slice(0, 120_000);
-          return;
-        }
         if (j.type === 'system' && j.subtype === 'init' && j.session_id) t.sid = j.session_id;
         if (j.type === 'assistant' && !j.parent_tool_use_id) for (const c of j.message?.content || []) if (c?.type === 'tool_use') onStep?.(t, { name: c.name, input: c.input || {} });
         if (j.type === 'result') { t.result = String(j.result || ''); if (j.is_error) t.error = t.result || j.subtype || 'error'; }

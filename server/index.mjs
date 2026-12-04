@@ -296,7 +296,7 @@ const STAFF_NAME = { __reception: 'people.staff.receptionist', __hr: 'people.sta
 chat = createChatEngine({
   tr, now: () => Date.now(),
   members: () => [...sessions.values()].map((s) => ({ id: s.id, name: s.title || s.name || 'claude', status: s.status, task: s.lastPrompt ? clip(oneLine(unwrapPaste(s.lastPrompt)), 80) : '', last: s.last, project: path.basename(s.cwd || '') })),
-  staffName: (key) => (key === '__codex' ? 'Codex' : key === '__opencode' ? 'OpenCode' : key === '__antigravity' ? 'Antigravity' : key === '__zcode' ? 'ZCode' : STAFF_NAME[key] ? tr(STAFF_NAME[key]) : null),
+  staffName: (key) => (key === '__codex' ? 'Codex' : key === '__opencode' ? 'OpenCode' : key === '__antigravity' ? 'Antigravity' : STAFF_NAME[key] ? tr(STAFF_NAME[key]) : null),
   store: {
     load: () => { try { return JSON.parse(fs.readFileSync(CHAT_FILE, 'utf8')); } catch { return null; } },
     save: (d) => { clearTimeout(chatSaveT); chatSaveT = setTimeout(() => { fsp.writeFile(`${CHAT_FILE}.tmp`, JSON.stringify(d)).then(() => fsp.rename(`${CHAT_FILE}.tmp`, CHAT_FILE)).catch(() => {}); }, 800); },
@@ -315,7 +315,7 @@ const {
   root: ROOT, dataDir: DATA_DIR, port: PORT, claudeDir: CLAUDE_DIR, prefs, tr, actionLog: ACTION_LOG,
   sessions, bySid, sessionsIn, pub, broadcast, chat,
   getKnownDirs: () => knownDirs, getStranded: () => stranded, cacheOut: (s) => cacheOut(s), tilde, sameDir,
-  findClaude: () => findClaude(), findCodex: () => findCodex(), findOpenCode: () => findOpenCodeCached(), findAntigravity: () => findAntigravity(), findZCode: () => findZCode(),
+  findClaude: () => findClaude(), findCodex: () => findCodex(), findOpenCode: () => findOpenCodeCached(), findAntigravity: () => findAntigravity(),
   getNowDir: () => getNowDir(), acctOf: (s) => acctOf(s), dirOfSlug: (s) => dirOfSlug(s), getPinDir: () => PIN_DIR,
   closingOnPurpose: (p) => closingOnPurpose(p), setEditorWrapper: (on) => setEditorWrapper(on), setEditorsNow: (eds) => setEditorsNow(eds),
   sysSnapshot, sysAction,
@@ -722,7 +722,7 @@ const {
   actionLog: ACTION_LOG, tr, idleSeconds: () => idleSeconds(),
 });
 
-const { findClaude, findCodex, findOpenCode: findOpenCodeCached, findAntigravity, findZCode } = createBinFinder({ home: HOME });
+const { findClaude, findCodex, findOpenCode: findOpenCodeCached, findAntigravity } = createBinFinder({ home: HOME });
 const {
   PIN_DIR, PARK_MS, logins, slugOf, getPlanLimits, getOtherDirs, getNowDir, resetModelCache, setEditorsNow,
   setLimits, limitsOut, noteText, fetchPlanUsage, fetchOtherUsage, usageAfterTurn,
@@ -1614,7 +1614,7 @@ const server = http.createServer((req, res) => {
     const sid = url.searchParams.get('sid'), s = sid && [...sessions.values()].find((x) => x.sid === sid && x.cwd);
     const want = String(url.searchParams.get('dir') || '').replace(/^~(?=$|[\\/])/, os.homedir());
     const dir = s?.cwd || knownDirs.find((d) => sameDir(d, want)), agent = s?.agent || (s ? 'claude' : url.searchParams.get('agent'));
-    if (!dir || !['claude', 'codex', 'opencode', 'antigravity', 'zcode'].includes(agent)) { json(res, 400, { ok: false }); return; }
+    if (!dir || !['claude', 'codex', 'opencode', 'antigravity'].includes(agent)) { json(res, 400, { ok: false }); return; }
     const bin = agent === 'claude' ? findClaude() : agent === 'codex' ? findCodex() : agent === 'opencode' ? findOpenCodeCached() : agent === 'antigravity' ? findAntigravity() : null;
     const key = `${agent}:${dir}`, old = modelCache.get(key);
     if (!old || Date.now() - old.at > 60_000) modelCache.set(key, { at: Date.now(), promise: listModels(agent, bin, dir) });

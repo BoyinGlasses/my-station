@@ -18,7 +18,7 @@ export function createWork({
   root, dataDir, port, claudeDir, prefs, tr, actionLog,
   sessions, bySid, sessionsIn, pub, broadcast, chat,
   getKnownDirs, getStranded, cacheOut, tilde, sameDir,
-  findClaude, findCodex, findOpenCode, findAntigravity, findZCode,
+  findClaude, findCodex, findOpenCode, findAntigravity,
   getNowDir, acctOf, dirOfSlug, getPinDir, closingOnPurpose, setEditorWrapper, setEditorsNow,
   sysSnapshot, sysAction,
   getPending, giveBack, taskPermission, onHook, pushOut,
@@ -89,7 +89,7 @@ export function createWork({
 
   const steerLater = new Map();
   const tasks = createTasks({
-    dataDir, claude: findClaude, codex: findCodex, opencode: findOpenCode, antigravity: findAntigravity, zcode: findZCode,
+    dataDir, claude: findClaude, codex: findCodex, opencode: findOpenCode, antigravity: findAntigravity,
     env: () => { const e = { ...process.env }; const nd = getNowDir(); if (nd) e.CLAUDE_CONFIG_DIR = nd; return e; },
     bg: { ...bgRun, want: bgOn, settings: () => bgSettings({ port, win: WIN, send: SEND }) },
     printSettings: (t) => printSettings({ port, task: t.id, win: WIN, send: SEND }),
@@ -120,7 +120,7 @@ export function createWork({
   });
 
   function runOf(sid, cwd, now = Date.now()) {
-    return tasks.of(sid) || (!/^(codex|opencode|antigravity|zcode):/.test(sid) && tasks.list().find((t) => t.agent === 'claude' && !t.sid && !t.from?.sid && t.dir === cwd && now - t.at < 30e3)) || null;
+    return tasks.of(sid) || (!/^(codex|opencode|antigravity):/.test(sid) && tasks.list().find((t) => t.agent === 'claude' && !t.sid && !t.from?.sid && t.dir === cwd && now - t.at < 30e3)) || null;
   }
 
   const acctEnv = (slug) => ({ CLAUDE_CONFIG_DIR: slug ? dirOfSlug(slug) : null });
@@ -154,7 +154,7 @@ export function createWork({
 
   const tasksOut = (local) => ({
     ok: true, allowed: local || !!prefs.get('phoneTasks'), running: tasks.list(), bg: bgOut(),
-    agents: [{ id: 'claude', name: 'Claude Code', bin: findClaude() }, { id: 'codex', name: 'Codex', bin: findCodex() }, { id: 'opencode', name: 'OpenCode', bin: findOpenCode() }, { id: 'antigravity', name: 'Antigravity', bin: findAntigravity() }, { id: 'zcode', name: 'ZCode', bin: findZCode() }].filter((a) => a.bin).map(({ id, name }) => ({ id, name })),
+    agents: [{ id: 'claude', name: 'Claude Code', bin: findClaude() }, { id: 'codex', name: 'Codex', bin: findCodex() }, { id: 'opencode', name: 'OpenCode', bin: findOpenCode() }, { id: 'antigravity', name: 'Antigravity', bin: findAntigravity() }].filter((a) => a.bin).map(({ id, name }) => ({ id, name })),
     projects: getKnownDirs().filter((d) => fs.existsSync(d)).map((d) => ({ dir: tilde(d), name: path.basename(d) })),
     sessions: [...sessions.values()].filter((s) => (!s.agent || ['claude', 'codex', 'opencode', 'antigravity'].includes(s.agent)) && s.sid && s.cwd).map((s) => ({ id: s.id, sid: s.sid, agent: s.agent || 'claude', name: s.title || s.name, dir: tilde(s.cwd), status: s.status, cache: cacheOut(s) })),
   });
@@ -167,9 +167,9 @@ export function createWork({
     const text = String(b?.text || '').trim().slice(0, 4000), images = (Array.isArray(b?.images) ? b.images : []).slice(0, 4).map(String);
     if (!text) return [400, { ok: false, code: 'empty' }];
     const agent = s?.agent || String(b?.agent || 'claude');
-    if (!['claude', 'codex', 'opencode', 'antigravity', 'zcode'].includes(agent)) return [400, { ok: false, code: 'noAgent', message: tr('chat.task.why.noAgent') }];
+    if (!['claude', 'codex', 'opencode', 'antigravity'].includes(agent)) return [400, { ok: false, code: 'noAgent', message: tr('chat.task.why.noAgent') }];
     const model = b?.model ?? '';
-    if (typeof model !== 'string' || (model && (!/^[a-zA-Z0-9][a-zA-Z0-9._:/#-]{0,199}$/.test(model) || agent === 'zcode'))) return [400, { ok: false, code: 'badModel', message: tr('chat.task.badModel') }];
+    if (typeof model !== 'string' || (model && !/^[a-zA-Z0-9][a-zA-Z0-9._:/#-]{0,199}$/.test(model))) return [400, { ok: false, code: 'badModel', message: tr('chat.task.badModel') }];
     const name = s ? s.title || s.name : path.basename(pdir), key = s ? s.sid : `dir:${agent === 'claude' ? '' : agent + ':'}${pdir}`, th = threads.get(key);
     if (th?.running || workLocks.has(key)) return [409, { ok: false, code: 'busy', message: tr('chat.task.threadBusy', { name }) }];
     workLocks.add(key);
