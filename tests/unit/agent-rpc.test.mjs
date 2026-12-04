@@ -181,3 +181,56 @@ test('Codex separates commentary from final_answer and tracks item/started for f
     assert.ok(events.some((e) => e.hook_event_name === 'PostToolUse' && e.tool_name === 'WebSearch'));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('ACP session/request_permission falls back to call.title when rawInput lacks payload and prefers *_once options', { timeout: 10000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-rpc-acp-fallback-'));
+  try {
+    const script = path.join(dir, 'acp-fallback.mjs'), cap = path.join(dir, 'cap.json');
+    fs.writeFileSync(script, `import readline from 'node:readline'; import fs from 'node:fs';
+      const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
+      let promptId = null; const results = [];
+      for await (const line of readline.createInterface({ input: process.stdin })) {
+        const q = JSON.parse(line);
+        if (q.method === 'initialize') send({ id: q.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+        else if (q.method === 'session/new') send({ id: q.id, result: { sessionId: 'p1' } });
+        else if (q.method === 'session/prompt') {
+          promptId = q.id;
+          send({ id: 'perm-allow', method: 'session/request_permission', params: {
+            sessionId: 'p1',
+            toolCall: { title: 'git push --force origin main', kind: 'execute', rawInput: {} },
+            options: [{ optionId: 'always-allow', kind: 'allow' }, { optionId: 'once-allow', kind: 'allow_once' }, { optionId: 'always-deny', kind: 'reject' }, { optionId: 'once-deny', kind: 'reject_once' }],
+          } });
+        } else if (q.id === 'perm-allow') {
+          results.push(q.result);
+          send({ id: 'perm-deny', method: 'session/request_permission', params: {
+            sessionId: 'p1',
+            toolCall: { title: 'rm -rf /tmp/x', kind: 'execute' },
+            options: [{ optionId: 'always-allow', kind: 'allow' }, { optionId: 'once-allow', kind: 'allow_once' }, { optionId: 'always-deny', kind: 'reject' }, { optionId: 'once-deny', kind: 'reject_once' }],
+          } });
+        } else if (q.id === 'perm-deny') {
+          results.push(q.result);
+          fs.writeFileSync(${JSON.stringify(cap)}, JSON.stringify(results));
+          send({ id: promptId, result: { stopReason: 'end_turn' } });
+        }
+      }
+    `);
+    const seen = [];
+    let finish; const done = new Promise((r) => { finish = r; });
+    const tasks = createTasks({
+      dataDir: dir, claude: () => null,
+      opencode: () => ({ file: process.execPath, args: [script], protocol: 'acp' }),
+      env: () => process.env,
+      onPermission: async (_t, req) => { seen.push(req); return seen.length === 1; },
+      onDone: finish,
+    });
+    assert.equal(tasks.start({ dir, text: 'hi', from: { agent: 'opencode' } }).ok, true);
+    const t = await done;
+    assert.equal(t.error, '');
+    assert.equal(seen[0].tool, 'Bash');
+    assert.equal(seen[0].input.command, 'git push --force origin main');
+    assert.equal(seen[1].input.command, 'rm -rf /tmp/x');
+    const saved = JSON.parse(fs.readFileSync(cap, 'utf8'));
+    assert.equal(saved[0].outcome.optionId, 'once-allow', 'must prefer allow_once over allow');
+    assert.equal(saved[1].outcome.optionId, 'once-deny', 'must prefer reject_once over reject');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
