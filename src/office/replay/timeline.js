@@ -123,7 +123,10 @@ async function startRecording() {
       stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30, displaySurface: 'browser' }, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude' });
     } catch (e) { if (e?.name === 'NotAllowedError') { toast(tr('replay.rec.canceled')); return; } }
   }
-  if (!stream) { stream = renderer.domElement.captureStream(30); whole = false; }
+  if (!stream) {
+    if (!renderer?.domElement) { toast(tr('world.noWebgl')); return; }
+    stream = renderer.domElement.captureStream(30); whole = false;
+  }
   const type = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
   try { recorder = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 10e6 } : undefined); }
   catch { stream.getTracks().forEach((t) => t.stop()); toast(tr('replay.rec.failed')); return; }

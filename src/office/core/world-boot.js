@@ -5,4 +5,4 @@ import { state } from './state.js';
 
 let builder = null;
 export const setWorldBuilder = (f) => { builder = f; };
-export function needWorld() { if (!state.world && builder) builder(); }
+export function needWorld() { if (!state.world && !state.worldFailed && builder) builder(); return !!state.world; }

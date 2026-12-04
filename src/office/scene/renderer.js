@@ -39,7 +39,10 @@ export function resize() {
 
 export function setup() {
   try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); }
-  catch (err) { stage.append(el('p', 'empty panel', tr('world.noWebgl'))); throw err; }
+  catch (err) {
+    if (!stage.querySelector('.no-webgl-msg')) stage.append(el('p', 'empty panel no-webgl-msg', tr('world.noWebgl')));
+    throw err;
+  }
   // Without a GPU (a virtual machine, a CI runner, a browser that fell back to SwiftShader) every frame is drawn by the
   // CPU and takes seconds: then the office runs light, with no shadows or post effects, a quarter of the pixels and a few
   // frames a second, so the page stays usable.

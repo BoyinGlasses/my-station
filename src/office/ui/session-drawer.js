@@ -36,7 +36,7 @@ export function openSession(id, opts = {}) {
   state.selectedId = id; drS.hidden = false; setView(null);
   const waver = workers.get(id); if (waver && !same) waver.waveUntil = state.sim + 1.8;
   if (small.matches) $('feed').classList.remove('feed--open');
-  state.zoomGoal = (small.matches ? 2.1 : 1.6) * BASE_ZOOM;
+  state.zoomGoal = (small.matches ? 2.1 : 1.6) * (BASE_ZOOM || 1);
   if (!same) { logItems = []; subItems = []; }
   state.subView = opts.agent || null;
   setTab(opts.tab || 'chat');

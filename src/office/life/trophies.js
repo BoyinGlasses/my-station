@@ -81,7 +81,7 @@ function buildShelf() {
   if (key === shelfKey) return; shelfKey = key;
   for (const c of [...trophyG.children]) { c.traverse((o) => o.geometry?.dispose()); trophyG.remove(c); }
   list.forEach((m, i) => { const t = trophyMesh(m.kind, TIER_METAL[m.tier]); t.position.set(((i % 3) - 1) * 0.3, CAB.shelves[Math.floor(i / 3)], 0.01); t.scale.setScalar(1.45); t.userData.milestone = m; trophyG.add(t); });
-  renderer.shadowMap.needsUpdate = true;
+  if (renderer) renderer.shadowMap.needsUpdate = true;
 }
 export function setTrophies(t, fresh = []) {
   trophyData = t; if (state.world) buildShelf();   // (the 2D list: the shelf when the world is built)
@@ -90,7 +90,7 @@ export function setTrophies(t, fresh = []) {
   for (const id of fresh) {
     const m = t.defs.find((x) => x.id === id); if (!m) continue;
     toast(tr('life.trophy.toast', { name: m.name }), 5200); sfx.play('deploy');
-    if (!reduceMotion && PRO) confetti(-5.3, 2.4, -6.4);
+    if (!reduceMotion && PRO && state.world) confetti(-5.3, 2.4, -6.4);
     if (!party) { party = true; celebrate(m.name); chatLife('trophy', { name: m.name }); }   // and a cake on the meeting table (one party for a batch)
   }
 }

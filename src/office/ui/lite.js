@@ -103,7 +103,12 @@ function build() {
 }
 export function setLite(on) {
   // opened in 2D: the 3D world is built now, a few seconds (the toast gets a frame to show first)
-  if (!on && !state.world) { toast(tr('lite.building')); setTimeout(() => { needWorld(); setLite(false); }, 50); return; }
+  if (!on && !state.world) {
+    if (state.worldFailed) { toast(tr('world.noWebgl')); return; }
+    toast(tr('lite.building'));
+    setTimeout(() => { if (needWorld()) setLite(false); else toast(tr('world.noWebgl')); }, 50);
+    return;
+  }
   lite = on; document.body.classList.toggle('is-lite', on); $('lite').hidden = !on; $('btn-lite').setAttribute('aria-pressed', String(on));
   for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String((b.dataset.view === '2d') === on));
   try { localStorage.setItem('office-lite', on ? 'on' : 'off'); } catch { /* storage blocked */ }

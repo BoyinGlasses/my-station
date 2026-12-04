@@ -24,6 +24,7 @@ const demoWeek = () => ({ from: '2026-10-21', to: '2026-10-27', days: 7, hoursSu
 
 // the office right now: draw a frame and copy it in the same task, before the browser clears the canvas
 function officeShot() {
+  if (!state.world || !renderer?.domElement) return null;
   drawFrame();
   return renderer.domElement;
 }
@@ -71,8 +72,12 @@ function draw(d, shot) {
 async function open() {
   const modal = $('wrap-modal'); modal.hidden = false;
   $('wrap-note').textContent = tr('wrapped.loading');
-  const shot = document.createElement('canvas'), src = officeShot();   // copy the frame now, the fetch takes a moment
-  shot.width = src.width; shot.height = src.height; shot.getContext('2d').drawImage(src, 0, 0);
+  const src = officeShot();   // copy the frame now, the fetch takes a moment
+  let shot = null;
+  if (src && src.width && src.height) {
+    shot = document.createElement('canvas');
+    shot.width = src.width; shot.height = src.height; shot.getContext('2d').drawImage(src, 0, 0);
+  }
   let d;
   if (DEMO) d = demoWeek();
   else {

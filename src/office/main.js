@@ -265,7 +265,7 @@ export function startOffice() {
 }
 // everything not started yet, in the same order; a list that opened first then seats its sessions (no walking in)
 function buildWorld() {
-  if (state.world) return;
+  if (state.world || state.worldFailed) return;
   state.world = true;
   const late = done.size > 0;
   try {
@@ -273,6 +273,7 @@ function buildWorld() {
   } catch (err) {
     console.error('3D world init failed, falling back to 2D list:', err);
     state.world = false;
+    state.worldFailed = true;
     for (const m of MODULES) if (LIST.has(m) && !done.has(m)) { m.setup(); done.add(m); }
     uiSettings.syncToggles(); uiLite.setLite(true);
     return;
