@@ -13,6 +13,8 @@ import { cacheWords } from './cache-words.js';
 import { icon, TYPE_ICON } from './icons.js';
 import { verb } from './event-text.js';
 import { openSession } from './session-drawer.js';
+import { perms } from './permissions.js';
+import { DEMO } from '../demo/demo.js';
 import { closePlace } from '../interact/place-cards.js';
 import { exitFp, fp } from '../interact/first-person.js';
 import { t as tr } from '../../i18n/index.js';
@@ -20,7 +22,8 @@ import { modelFamily } from '../../shared/model-name.js';
 import { fold, projectOf } from '../../shared/path-label.js';
 
 export let lite = false;
-let filter = 'all', query = '', head = null, tabs = null, permHost = null, listEl = null, emptyEl = null;
+let filter = 'all', query = '', head = null, tabs = null, attnEl = null, permHost = null, listEl = null, setupEl = null, emptyEl = null;
+let setupLoaded = false, setupData = null;
 const GROUPS = ['wait', 'work', 'rest'];
 export const project = (s) => projectOf(s);
 export const statusOf = (s) => (s.status === 'wait' ? 'wait' : s.status === 'rest' ? 'rest' : 'work');
@@ -98,8 +101,64 @@ function build() {
   search.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { search.value = ''; query = ''; renderLite(); search.blur(); } });
   const bar = el('div', 'v2-bar'); bar.append(tabs, search);
   head.append(title, bar);
-  permHost = el('div', 'v2-perms'); listEl = el('div', 'v2-list'); emptyEl = el('p', 'v2-empty'); emptyEl.hidden = true;
-  box.replaceChildren(head, permHost, listEl, emptyEl);
+  attnEl = el('div', 'v2-attn'); attnEl.hidden = true;
+  permHost = el('div', 'v2-perms'); listEl = el('div', 'v2-list');
+  setupEl = el('section', 'v2-setup'); setupEl.hidden = true;
+  emptyEl = el('p', 'v2-empty'); emptyEl.hidden = true;
+  box.replaceChildren(head, attnEl, permHost, listEl, setupEl, emptyEl);
+}
+async function loadSetup(force = false) {
+  if (DEMO || !state.isLocal) return;
+  if (setupLoaded && !force) return;
+  setupLoaded = true;
+  const d = await fetch('/api/doctor').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (d?.harnesses) { setupData = d.harnesses; renderSetup(); }
+}
+function renderSetup() {
+  if (!setupEl) return;
+  const show = !sessions.size && !DEMO && state.isLocal;
+  setupEl.hidden = !show;
+  if (!show) return;
+  if (!setupData) { loadSetup(); setupEl.replaceChildren(el('p', 'v2-setup-sub', 'Checking installed coding agents…')); return; }
+  const h = el('div', 'v2-setup-head');
+  const rf = el('button', 'btn btn--sm', '↻ Refresh'); rf.type = 'button'; rf.addEventListener('click', () => loadSetup(true));
+  h.append(el('b', null, '4-Harness Setup Checklist'), rf);
+  const rows = el('div', 'v2-setup-grid');
+  for (const item of setupData) {
+    const card = el('div', `v2-setup-card${item.cli && item.bridge ? ' is-ready' : item.cli ? ' is-cli' : ''}`);
+    card.append(
+      el('b', null, item.name),
+      el('span', 'v2-setup-pill', `CLI ${item.cli ? '✓' : '—'}`),
+      el('span', 'v2-setup-pill', `Bridge ${item.bridge ? '✓' : '—'}`),
+    );
+    rows.append(card);
+  }
+  const cmd = 'npx my-station install --all';
+  const cmdBar = el('div', 'v2-setup-cmd');
+  const cp = el('button', 'btn btn--sm', 'Copy'); cp.type = 'button';
+  cp.addEventListener('click', () => navigator.clipboard?.writeText(cmd).then(() => toast('Copied install command')).catch(() => {}));
+  cmdBar.append(el('code', null, cmd), cp);
+  setupEl.replaceChildren(h, rows, cmdBar);
+}
+function renderAttention(all) {
+  if (!attnEl) return;
+  const items = [];
+  for (const p of perms.values()) {
+    items.push({ kind: 'perm', label: `${p.name}: ${p.label || p.tool}`, onClick: () => permHost?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) });
+  }
+  for (const s of all) {
+    if (s.stuck && statusOf(s) !== 'rest') items.push({ kind: 'stuck', label: `${dn(s)}: stuck`, onClick: () => openSession(s.id) });
+    else if (s.status === 'wait' && ![...perms.values()].some((p) => p.sess === s.id)) items.push({ kind: 'wait', label: `${dn(s)}: waiting`, onClick: () => openSession(s.id) });
+  }
+  attnEl.hidden = !items.length;
+  if (!items.length) { attnEl.replaceChildren(); return; }
+  const chips = items.slice(0, 6).map((it) => {
+    const b = el('button', `v2-attn-chip is-${it.kind}`); b.type = 'button';
+    b.append(icon('alert'), el('span', null, it.label));
+    b.addEventListener('click', it.onClick);
+    return b;
+  });
+  attnEl.replaceChildren(el('span', 'v2-attn-title', `Needs you (${items.length})`), ...chips);
 }
 export function setLite(on) {
   // opened in 2D: the 3D world is built now, a few seconds (the toast gets a frame to show first)
@@ -120,6 +179,8 @@ export function setLite(on) {
 export function renderLite() {
   if (!lite || !listEl) return;
   const all = [...sessions.values()], counts = { all: all.length, wait: 0, work: 0, rest: 0 };
+  renderAttention(all);
+  renderSetup();
   for (const s of all) counts[statusOf(s)]++;
   for (const t of tabs.children) { t.querySelector('.v2-n').textContent = String(counts[t.dataset.f]); t.classList.toggle('has-wait', t.dataset.f === 'wait' && counts.wait > 0); }
   const list = all.filter((s) => (filter === 'all' || statusOf(s) === filter) && matches(s));

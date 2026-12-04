@@ -998,7 +998,25 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && url.pathname === '/api/doctor') {
     if (!isLoopback(req)) { res.writeHead(403).end(); return; }
     const lim = getPlanLimits();
-    json(res, 200, { uptime: Math.round((Date.now() - startedAt) / 1000), lastEventAt: lastHookAt, sessions: sessions.size, pending: pending.size, node: process.versions.node, statusAt, limitsAt: lim?.at || 0, limitsSource: lim?.source || null, usageNote: noteText(), otel: otel.info(), agents: tasksOut(true).agents.map((a) => ({ ...a, lastEventAt: agentHookAt.get(a.id) || 0, sessions: [...sessions.values()].filter((s) => (s.agent || 'claude') === a.id).length })) });
+    const readText = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
+    const claudeFile = path.join(CLAUDE_DIR, 'settings.json');
+    const codexFile = path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'hooks.json');
+    const ocDir = path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, '.config'), 'opencode', 'plugins');
+    const agyFile = path.join(HOME, '.gemini', 'config', 'hooks.json');
+    const bridgeFor = (id) => {
+      if (id === 'claude') return readText(claudeFile).includes(`127.0.0.1:${PORT}/event`);
+      if (id === 'codex') return readText(codexFile).includes('--agent=codex');
+      if (id === 'opencode') return fs.existsSync(path.join(ocDir, 'my-station.js')) || fs.existsSync(path.join(ocDir, 'my-office.js'));
+      if (id === 'antigravity') { const t = readText(agyFile); return t.includes('"my-station"') || t.includes('"my-office"'); }
+      return false;
+    };
+    const harnesses = [
+      { id: 'claude', name: 'Claude Code', cli: !!findClaude() },
+      { id: 'codex', name: 'Codex', cli: !!findCodex() },
+      { id: 'opencode', name: 'OpenCode', cli: !!findOpenCodeCached() },
+      { id: 'antigravity', name: 'Antigravity', cli: !!findAntigravity() },
+    ].map((h) => ({ ...h, bridge: bridgeFor(h.id), lastEventAt: agentHookAt.get(h.id) || 0, sessions: [...sessions.values()].filter((s) => (s.agent || 'claude') === h.id).length }));
+    json(res, 200, { uptime: Math.round((Date.now() - startedAt) / 1000), lastEventAt: lastHookAt, sessions: sessions.size, pending: pending.size, node: process.versions.node, statusAt, limitsAt: lim?.at || 0, limitsSource: lim?.source || null, usageNote: noteText(), otel: otel.info(), harnesses, agents: tasksOut(true).agents.map((a) => ({ ...a, lastEventAt: agentHookAt.get(a.id) || 0, sessions: [...sessions.values()].filter((s) => (s.agent || 'claude') === a.id).length })) });
     return;
   }
   if (req.method === 'POST' && url.pathname === '/hook/question') {

@@ -19,6 +19,25 @@
 .v2-tab.has-wait .v2-n { color: var(--amber); }
 .v2-search { width: min(320px, 100%); padding: 7px 11px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--side); color: var(--ink); font: inherit; font-size: .8rem; }
 .v2-search:focus { outline: 2px solid var(--accent-line); outline-offset: -1px; }
+/* attention queue & 4-harness setup checklist */
+.v2-attn { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 10px; border: 1px solid rgba(242, 181, 68, .35); border-radius: 10px; background: rgba(242, 181, 68, .08); }
+.v2-attn[hidden] { display: none; }
+.v2-attn-title { font-size: .74rem; font-weight: 700; color: var(--amber); margin-right: 4px; }
+.v2-attn-chip { all: unset; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: .74rem; background: var(--side); border: 1px solid var(--line-2); color: var(--ink); cursor: pointer; }
+.v2-attn-chip svg { width: 13px; height: 13px; color: var(--amber); }
+.v2-attn-chip.is-stuck svg { color: var(--red); }
+.v2-attn-chip:hover { border-color: var(--amber); }
+.v2-setup { margin-top: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--side); display: grid; gap: 12px; max-width: 680px; }
+.v2-setup[hidden] { display: none; }
+.v2-setup-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: .88rem; }
+.v2-setup-sub { margin: 0; color: var(--muted); font-size: .8rem; }
+.v2-setup-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; }
+.v2-setup-card { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); font-size: .78rem; }
+.v2-setup-card.is-ready { border-color: rgba(88, 209, 130, .45); }
+.v2-setup-card.is-cli { border-color: rgba(242, 181, 68, .4); }
+.v2-setup-pill { font: .7rem var(--mono); color: var(--muted); }
+.v2-setup-cmd { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line-2); }
+.v2-setup-cmd code { font: .76rem var(--mono); color: var(--ink); overflow-x: auto; }
 /* approvals first, in the flow of the page */
 .v2-perms .perm-stack { position: static; transform: none; width: auto; max-width: 680px; margin: 2px 0 6px; }
 .v2-group { margin-top: 16px; }
