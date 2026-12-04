@@ -1,13 +1,14 @@
 // Real weather outside (Open-Meteo).
 import * as THREE from 'three';
 import { state } from '../core/state.js';
-import { $, hhmm, rand, reduceMotion, officeNow } from '../core/env.js';
+import { $, STATIC, hhmm, rand, reduceMotion, officeNow } from '../core/env.js';
 import { scene } from '../scene/renderer.js';
 import { hemi, sun } from '../scene/lights.js';
 import { LAY } from '../world/layout.js';
 import { rainKit } from './rain.js';
 import { night } from '../world/room-update.js';
 import { sfx } from '../audio/sfx.js';
+import { DEMO } from '../demo/demo.js';
 import { t as tr } from '../../i18n/index.js';
 
 /* ---------- real weather outside: Open-Meteo (free, no key). Off until you pick a city, then every 15 minutes.
@@ -21,8 +22,9 @@ const WX_TEXT = (c) => tr('life.weather.' + (c === 0 ? 'clear' : c <= 2 ? 'partl
 const WX_ICON = (c) => (c === 0 ? '☀️' : c <= 2 ? '🌤' : c === 3 ? '☁️' : c <= 48 ? '🌫' : c <= 67 ? '🌧' : c <= 77 ? '❄️' : c <= 82 ? '🌦' : '⛈');
 export const wx = { city: '', code: null, temp: null, cloud: 0, rain: 0, storm: false, fog: false, at: 0, flashAt: 0, flash: 0 };
 export const wxChip = () => (wx.city && wx.code != null ? ` · ${WX_ICON(wx.code)} ${Math.round(wx.temp)}°` : '');
-async function fetchWeather() {
-  if (state.offlineMode) return;
+export async function fetchWeather() {
+  if (!state.world || state.offlineMode) return;
+  if (!STATIC && !DEMO && !state.privacySynced) return;
   try { if (localStorage.getItem('office-offline') === 'on') return; } catch { /* ignore */ }
   const c = WX_CITIES[wx.city]; if (!c) return;
   try {
@@ -85,8 +87,8 @@ export function setup() {
     wx.city = b.dataset.wx; wx.code = null;
     for (const x of document.querySelectorAll('[data-wx]')) x.setAttribute('aria-pressed', String(x === b));
     try { localStorage.setItem('office-wx', wx.city); } catch { /* storage blocked */ }
-    if (wx.city) { $('wx-now').textContent = tr('life.weather.loading'); fetchWeather(); } else applyWeather();
+    if (wx.city && !state.offlineMode) { $('wx-now').textContent = tr('life.weather.loading'); fetchWeather(); } else applyWeather();
   });
-  if (wx.city) fetchWeather();
+  if (wx.city && (STATIC || DEMO || state.privacySynced)) fetchWeather();
   setInterval(() => { if (wx.city && document.visibilityState === 'visible') fetchWeather(); }, 15 * 60e3);
 }
