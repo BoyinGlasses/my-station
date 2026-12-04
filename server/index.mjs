@@ -904,9 +904,9 @@ function panelOut() {
     summary: [working && tr('panel.working', { n: working }), waiting && tr('panel.waiting', { n: waiting })].filter(Boolean).join(' · ') || tr('panel.quiet'),
     words: { allow: tr('panel.bar.allow'), deny: tr('panel.bar.deny'), ide: tr('panel.bar.ide'), answer: tr('panel.bar.answer'), window: tr('panel.bar.window'), plan: tr('panel.bar.plan'), wait: tr('panel.bar.wait'), done: tr('panel.bar.done'), open: tr('panel.open3d'), list: tr('panel.open2d'), quit: tr('panel.bar.quit'), off: tr('panel.offline') } };
 }
-const MENUBAR_APP = path.join(DATA_DIR, 'menubar', 'My Office.app');
+const MENUBAR_APP = path.join(DATA_DIR, 'menubar', 'My Station.app');
 if (process.platform === 'darwin' && envOf('MENUBAR') !== '0' && fs.existsSync(MENUBAR_APP)) {
-  execFile('pgrep', ['-f', 'My Office.app/Contents/MacOS/MyOfficeBar'], (err) => { if (err) execFile('open', ['-g', MENUBAR_APP, '--args', String(PORT)], () => {}); });
+  execFile('pgrep', ['-f', 'My Station.app/Contents/MacOS/MyOfficeBar'], (err) => { if (err) execFile('open', ['-g', MENUBAR_APP, '--args', String(PORT)], () => {}); });
 }
 codex?.start(); ag?.start();
 
