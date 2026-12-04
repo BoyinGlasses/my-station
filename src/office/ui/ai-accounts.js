@@ -133,77 +133,30 @@ function codexAdd(L) {
   return card;
 }
 
-/* ---------- Antigravity IDE ---------- */
+/* ---------- Antigravity (read-only CLI quota via `agy usage --json`) ---------- */
 function agSection(g) {
-  const cur = g.list.find((a) => a.id === g.now);
-  const s = section(g.app, [tr('ai.count', { n: g.list.length }), g.picked && tr('ai.ag.model', { model: g.picked })].filter(Boolean).join(' · '));
+  const s = section(g.app || 'Antigravity', g.readOnly ? 'CLI quota (read-only)' : [tr('ai.count', { n: g.list.length }), g.picked && tr('ai.ag.model', { model: g.picked })].filter(Boolean).join(' · '));
   s.dataset.tool = 'ag';
-  if (g.note === 'noDb') s.append(el('small', 'acct-warn', tr('ai.ag.noDb', { app: g.app })));
-  const pend = g.pending && g.list.find((a) => a.id === g.pending);
-  if (pend) {   // a switch waiting for the IDE to close
-    const p = el('div', 'ai-pending'); p.append(el('span', null, tr('ai.ag.pending', { name: nameOf(pend), app: g.app })));
+  if (g.note === 'noCli') s.append(el('small', 'acct-warn', 'Antigravity CLI (agy) not detected.'));
+  else if (g.note === 'readFailed') s.append(el('small', 'acct-warn', tr('ai.unread')));
+  const a = g.list?.[0];
+  if (a) {
+    const b = el('div', 'acct-block ai-acct'); b.dataset.id = a.id;
+    const h = el('div', 'plan-other acct-head is-live'), end = el('span', 'acct-end');
+    const n = el('span', 'acct-name ai-name'); n.append(el('b', null, nameOf(a)));
+    badge(end, a, true);
     if (state.isLocal) {
-      const acts = el('div', 'pa-acts');
-      if (g.canRestart) acts.append(btn(tr('ai.ag.restartNow'), 'btn--confirm', () => act('/api/ai/ag/use', { id: pend.id, restart: true })));
-      acts.append(btn(tr('ai.ag.cancelPending'), '', () => act('/api/ai/ag/later')));
-      p.append(acts);
+      const rf = el('button', 'acct-use', '↻'); rf.type = 'button'; rf.title = 'Refresh quota';
+      rf.addEventListener('click', async () => { rf.disabled = true; await act('/api/ai/ag/read', {}); rf.disabled = false; });
+      end.append(rf);
     }
-    s.append(p);
-  }
-  for (const a of g.list) {
-    const inUse = a.id === g.now, b = el('div', 'acct-block ai-acct'); b.dataset.id = a.id;
-    b.append(head('ag', a, inUse, a.tierName || a.tier || '', async (u) => {
-      if (!g.running) { u.disabled = true; await act('/api/ai/ag/use', { id: a.id }, () => tr('ai.ag.used', { name: nameOf(a), app: g.app })); return; }
-      setAsk('ag', a.id, 'use', 15000);
-    }));
-    if (asking('ag', a.id, 'use')) {   // the IDE is open: now (closed and opened again), or when you close it
-      const q = el('div', 'ai-ask'); q.append(el('p', null, tr(g.canRestart ? 'ai.ag.askUse' : 'ai.ag.askUseManual', { app: g.app })));
-      const acts = el('div', 'pa-acts');
-      acts.append(btn(tr('ai.ag.whenClosed'), '', async () => { setAsk(); await act('/api/ai/ag/use', { id: a.id }, () => tr('ai.ag.willSwitch', { name: nameOf(a), app: g.app })); }));
-      if (g.canRestart) acts.append(btn(tr('ai.ag.restartNow'), 'btn--confirm', async () => { setAsk(); await act('/api/ai/ag/use', { id: a.id, restart: true }); }));
-      acts.append(btn(tr('mac.add.cancel'), '', () => setAsk()));
-      q.append(acts); b.append(q);
-    }
-    for (const r of a.rows || []) bar(b, r.label, r.pct, r.resetsAt, r.picked ? tr('ai.ag.inUseModel') : '');
-    if (!a.rows?.length) b.append(el('small', 'plan-other-note', a.at ? tr('ai.noLimits') : tr('ai.ag.notYet', { app: g.app })));
+    h.append(n, el('span', 'acct-meta', 'agy usage'), end);
+    b.append(h);
+    for (const r of a.rows || []) bar(b, r.label, r.pct, r.resetsAt);
+    if (!a.rows?.length) b.append(el('small', 'plan-other-note', a.at ? tr('ai.noLimits') : tr('ai.reading')));
     s.append(b);
   }
-  if (cur && g.list.length) s.append(el('small', 'plan-other-note ai-src', tr('ai.ag.source', { app: g.app })));
-  if (state.isLocal && g.note !== 'noDb') s.append(agAdd(g));
-  if (g.list.length > 1 || g.auto) {
-    let extra = null;
-    if (g.canRestart) {   // (quietly while you are away: on unless turned off)
-      extra = el('label', 'acct-move'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = g.away !== false; cb.disabled = !state.isLocal;
-      cb.addEventListener('change', () => act('/api/ai/ag/auto', { away: cb.checked }));
-      extra.append(cb, el('span', null, tr('ai.ag.awayOk', { app: g.app, min: g.awayMin || 10 })));
-    }
-    s.append(autoSwitch('ag', g.auto, tr(g.auto ? 'ai.ag.autoOn' : 'ai.ag.autoOff', { app: g.app }), extra));
-  }
   return s;
-}
-let agAdding = false;
-function agAdd(g) {
-  if (g.adding?.state === 'waiting' || g.adding?.state === 'done') agAdding = true;
-  if (!agAdding) return addButton('ag', tr('ai.ag.add'), () => { agAdding = true; renderAi(); });
-  const card = el('div', 'pa-step ai-step'), close = async () => { agAdding = false; if (g.adding) await post('/api/ai/ag/cancel'); renderAi(); };
-  card.append(el('b', null, tr('ai.ag.add')));
-  if (g.adding?.state === 'done') {
-    const h = el('b', 'pa-done'); h.append(icon('check'), el('span', null, tr('ai.added', { name: g.adding.name || g.app })));
-    card.replaceChildren(h, el('p', null, tr('ai.ag.addedText', { app: g.app })));
-    const acts = el('div', 'pa-acts'); acts.append(btn(tr('mac.add.done'), 'btn--confirm', close)); card.append(acts);
-  } else if (g.adding?.state === 'waiting') {
-    const wait = el('div', 'pa-wait'); wait.append(el('i', 'pa-spin'), el('span', null, tr('ai.ag.signIn', { app: g.app })));
-    const acts = el('div', 'pa-acts'); acts.append(btn(tr('mac.add.cancel'), '', close));
-    card.append(el('p', null, tr('ai.ag.signInText', { app: g.app })), wait, acts);
-  } else {   // before: what is going to happen
-    card.append(el('p', null, tr(g.running ? 'ai.ag.addIntroOpen' : 'ai.ag.addIntro', { app: g.app })));
-    const acts = el('div', 'pa-acts');
-    acts.append(btn(tr('mac.add.cancel'), '', () => { agAdding = false; renderAi(); }));
-    if (!g.running || g.canRestart) acts.append(btn(tr(g.running ? 'ai.ag.addRestart' : 'ai.ag.addOpen', { app: g.app }), 'btn--confirm', async (e) => { e.target.disabled = true; const r = await act('/api/ai/ag/add', { restart: g.running }); if (!r.ok) { agAdding = false; renderAi(); } }));
-    else card.append(el('small', 'acct-warn', tr('ai.ag.closeFirst', { app: g.app })));
-    card.append(acts);
-  }
-  return card;
 }
 
 /* ---------- the tabs: Claude, Codex, Antigravity ----------
@@ -230,11 +183,10 @@ export function codexLine(c) {
   return top ? [`${top.key === 'session' ? tr('mac.plan.fiveHour') : tr('mac.plan.week')} ${Math.round(top.pct)}%`, level(top.pct)] : [tr('ai.tab.reading'), 'off'];
 }
 export function agLine(g) {
-  const a = g.list.find((x) => x.id === g.now);
-  if (g.pending) return [tr('ai.tab.pending'), 'warn'];
+  const a = g.list?.find((x) => x.id === g.now);
   if (!a) return [tr('ai.tab.signedOut'), 'off'];
   if (a.until) return [outShort(a.until), 'critical'];
-  const r = a.rows?.[0];
+  const r = tight(a.rows);
   return r ? [`${r.label.split(' ')[0]} ${r.pct}%`, level(r.pct)] : [tr('ai.tab.reading'), 'off'];
 }
 function renderTabs(tools) {
@@ -260,7 +212,7 @@ function renderTabs(tools) {
 /** The tabs and the section, drawn again on every change (not while a button in it is being pressed). */
 export function renderAi() {
   const box = $('plan-ai'); if (!box) return;
-  const ai = state.ai, showCodex = !!ai?.codex && (ai.codex.cli || ai.codex.list.length), showAg = !!ai?.ag && (ai.ag.note !== 'noDb' || ai.ag.list.length);
+  const ai = state.ai, showCodex = !!ai?.codex && (ai.codex.cli || ai.codex.list.length), showAg = !!ai?.ag && (ai.ag.cli || ai.ag.list?.length);
   renderTabs([{ k: 'claude', name: 'Claude', line: claudeLine() }, showCodex && { k: 'codex', name: 'Codex', line: codexLine(ai.codex) }, showAg && { k: 'ag', name: 'Antigravity', line: agLine(ai.ag) }].filter(Boolean));
   box.hidden = (!showCodex && !showAg) || tab === 'claude';
   if (!showCodex && !showAg) { box.replaceChildren(); return; }

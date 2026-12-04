@@ -31,7 +31,7 @@ import { createTranscripts, IMG_EXT, STRIP_TAGS } from './transcripts.mjs';
 import { createVault } from './vault.mjs';
 import { MAIN, SUB, modelsOf, withModels, hasSplit, withSplit } from './models.mjs';
 import { createCodexAccounts } from './codex-accounts.mjs';
-import { createAntigravityAccounts, makeDb, windowsOf } from './antigravity-accounts.mjs';
+import { createAntigravityUsage } from './antigravity-usage.mjs';
 import { watchAntigravity } from './antigravity-runs.mjs';
 import { report as promptReport } from './prompt-report.mjs';
 import { testCounts, testRunner } from './testrun.mjs';
@@ -871,78 +871,14 @@ if (!AI_OFF && process.env.OFFICE_AG_RUNS !== '0') watchAntigravity({
     broadcast({ k: 'sess', s: pub(s) });
   },
 });
-// Antigravity IDE: its state database and whether it is open (on a Mac: closed and opened again through `open`/osascript)
-const AG_APP = process.env.OFFICE_AG_APP || 'Antigravity IDE';
-const AG_DOT = '.' + AG_APP.toLowerCase().replace(/\s+/g, '-');   // (its folder of extensions: where its Claude Code sessions run from)
-const agDbFile = () => process.env.OFFICE_AG_DB || path.join(process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Application Support') : process.platform === 'win32' ? process.env.APPDATA || '' : path.join(os.homedir(), '.config'), AG_APP, 'User', 'globalStorage', 'state.vscdb');
-const agDb = () => (fs.existsSync(agDbFile()) ? makeDb(agDbFile(), process.env.OFFICE_SQLITE || 'sqlite3') : null);
-async function agRunning() {
-  const exe = AG_APP.toLowerCase().replace(/\s+/g, '-');
-  for (const p of await procArgs()) {
-    const a = p.args;
-    if (a.includes(`/${AG_APP}.app/Contents/MacOS/`) || new RegExp(`(^|[\\\\/])(${exe}|${AG_APP.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.exe)( |$)`, 'i').test(a)) return true;
-  }
-  return false;
-}
-const agMac = process.platform === 'darwin' && process.env.OFFICE_AG_RESTART !== '0';
-// the app in front (lsappinfo: no permission needed), so that a quiet switch leaves it in front
-const frontApp = () => new Promise((r) => execFile('lsappinfo', ['front'], { timeout: 4000 }, (err, asn) => {
-  if (err || !String(asn).trim()) { r(''); return; }
-  execFile('lsappinfo', ['info', '-only', 'name', String(asn).trim()], { timeout: 4000 }, (e, out) => r(e ? '' : (/"LSDisplayName"="([^"]*)"/.exec(String(out)) || [])[1] || ''));
-}));
-let agFront = '';
-async function agQuit({ quiet = false } = {}) {
-  agFront = quiet ? await frontApp() : '';
-  await new Promise((r) => execFile('osascript', ['-e', `tell application ${JSON.stringify(AG_APP)} to quit`], { timeout: 15_000 }, () => r()));
-  for (let i = 0; i < 40; i++) { await new Promise((r) => setTimeout(r, 750)); if (!(await agRunning())) return true; }
-  return false;   // (still open: a "save changes?" question, most likely)
-}
-/* Opened again, with every window it had (the IELTS site, the CRM, the LMS…: one folder each). The IDE brings them
-   back itself as it starts (window.restoreWindows, "all" unless set otherwise), with their tabs, unsaved files and
-   terminals; the office then opens each folder once more with the IDE's own command, which only brings forward a window
-   already open: none is lost even when the IDE starts on its sign-in after an account was taken out. */
-const agCli = () => { const d = `/Applications/${AG_APP}.app/Contents/Resources/app/bin`; try { const f = fs.readdirSync(d).find((x) => !x.endsWith('.cmd')); return f ? path.join(d, f) : null; } catch { return null; } };
-// quiet (switched while you were away): opened behind, and the app that was in front put back in front at the end
-async function agLaunch({ quiet = false } = {}) {
-  let wins = [];
-  try { wins = windowsOf(JSON.parse(fs.readFileSync(path.join(path.dirname(agDbFile()), 'storage.json'), 'utf8'))).filter((p) => fs.existsSync(p)); } catch { /* none kept */ }
-  const back = quiet && agFront && agFront !== AG_APP ? agFront : '';
-  const ok = await new Promise((r) => execFile('open', [...(back ? ['-g'] : []), '-a', AG_APP], { timeout: 15_000 }, (err) => r(!err)));
-  const cli = agCli();
-  if (ok && (back || (cli && wins.length))) {
-    setTimeout(async () => {
-      if (cli) for (const p of wins) await new Promise((r) => execFile(cli, [p], { timeout: 20_000 }, () => r()));
-      if (back) execFile('open', ['-a', back], { timeout: 10_000 }, () => {});
-      fsp.appendFile(ACTION_LOG, `${new Date().toISOString()} antigravity: ${wins.length} windows opened again${back ? `, ${back} back in front` : ''}\n`).catch(() => {});
-    }, 8000).unref();
-  }
-  return ok;
-}
-/* A quiet moment to switch in: no key or mouse touched for OFFICE_AG_AWAY_MIN minutes (10; a locked screen counts, nothing
-   touches it), no Claude session in the IDE at work, and Antigravity's own agent (its language server) not working */
-const AG_AWAY_MIN = Number(process.env.OFFICE_AG_AWAY_MIN) || 10;
+// Antigravity quota: official read-only `agy usage --json` (cross-platform; Desktop 2.0 Hub removed state.vscdb).
+const AG_APP = process.env.STATION_AG_APP || process.env.OFFICE_AG_APP || 'Antigravity';
 const idleSeconds = () => new Promise((r) => execFile('ioreg', ['-c', 'IOHIDSystem', '-d', '4'], { timeout: 6000, maxBuffer: 8 * 1024 * 1024 }, (err, out) => r(err ? 0 : Number((/"HIDIdleTime" = (\d+)/.exec(String(out)) || [])[1] || 0) / 1e9)));
-const agAgentCpu = () => new Promise((r) => execFile('ps', ['-axo', '%cpu=,args='], { timeout: 6000, maxBuffer: 16 * 1024 * 1024 }, (err, out) => r(err ? 0 : String(out).split('\n').filter((l) => l.includes(`${AG_APP}.app`) && /language_server/.test(l)).reduce((s, l) => s + (parseFloat(l) || 0), 0))));
-async function agAway() {
-  if (process.platform !== 'darwin' || (await idleSeconds()) < AG_AWAY_MIN * 60) return false;
-  if ((await agBusy()) || (await agAgentCpu()) >= 10) return false;
-  return true;
-}
-// the Claude sessions at work in the IDE (closing it would end them)
-async function agBusy() {
-  const rows = (await sysSnapshot().catch(() => null))?.claude || [], pids = new Set(rows.filter((c) => c.editor === AG_DOT).map((c) => c.pid));
-  return [...sessions.values()].filter((s) => pids.has(s.pid) && (s.status !== 'rest' || s.busy)).length;
-}
-const ag = AI_OFF ? null : createAntigravityAccounts({
-  dir: path.join(DATA_DIR, 'antigravity'), db: agDb, app: { name: AG_APP, running: agRunning, ...(agMac && { quit: agQuit, launch: agLaunch }) }, busyIn: agBusy, away: agAway, awayMin: AG_AWAY_MIN, watching, log: (s) => console.log(s),
-  onChange: (what) => {
-    aiSoon();
-    const o = ag.out(), name = (id) => aiName(o.list.find((a) => a.id === id));
-    if (what?.switched) {
-      const sw = what.switched;
-      chat.system(tr({ restarted: 'chat.ai.agRestarted', closed: 'chat.ai.agClosed', away: 'chat.ai.agAway' }[sw.when] || 'chat.ai.agUsed', { from: name(sw.from), to: name(sw.to), app: AG_APP }));
-    } else if (what?.waiting) chat.system(tr('chat.ai.agWaiting', { from: name(what.waiting.from), to: name(what.waiting.to), app: AG_APP }));
-  },
+const ag = AI_OFF ? null : createAntigravityUsage({
+  bin: findAntigravity,
+  watching,
+  isOffline: () => !!prefs.get('offlineMode'),
+  onChange: () => aiSoon(),
 });
 const hhmmOf = (t) => new Date(t).toLocaleTimeString(prefs.lang() === 'vi' ? 'vi-VN' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
 function aiOut() { return AI_OFF ? null : { codex: codex.out(), ag: ag.out() }; }
@@ -1489,14 +1425,8 @@ const server = http.createServer((req, res) => {
         else if (op === 'order') r = codex.setOrder(b?.order);
         else if (op === 'read') { await codex.read(id); r = { ok: true }; }
       } else {
-        if (op === 'use') r = await ag.switchTo(id, { restart: !!b?.restart });
-        else if (op === 'add') r = await ag.add({ restart: !!b?.restart });
-        else if (op === 'cancel') { ag.addCancel(); r = { ok: true }; }
-        else if (op === 'later') r = ag.cancelPending();
-        else if (op === 'remove') r = ag.remove(id);
-        else if (op === 'rename') r = ag.rename(id, label);
-        else if (op === 'auto') r = ag.setAuto(b?.on === undefined ? undefined : !!b.on, b?.away === undefined ? undefined : !!b.away);
-        else if (op === 'order') r = ag.setOrder(b?.order);
+        if (op === 'read') { await ag.refresh(); r = { ok: true }; }
+        else r = { ok: false, code: 'readOnly' };
       }
       json(res, 200, { ...r, ...(r?.code && { message: tr(`server.ai.${r.code}`, { n: r.n || 0, app: AG_APP }) }) });
     });
