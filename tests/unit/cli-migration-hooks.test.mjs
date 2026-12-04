@@ -68,3 +68,59 @@ test('CLI start forwards STATION_PORT and STATION_HOST with STATION_* taking pre
   assert.equal(lanOverride.STATION_HOST, '0.0.0.0');
   assert.equal(lanOverride.OFFICE_HOST, '0.0.0.0');
 });
+
+test('Antigravity installer migrates and uninstalls legacy my-office hooks from another install ROOT', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-agy-migrate-'));
+  const file = path.join(dir, 'hooks.json');
+  const cli = path.resolve('bin/cli.mjs');
+  const run = (op) => spawnSync(process.execPath, [cli, op, '--agent', 'antigravity', '--settings', file], {
+    env: { ...process.env, STATION_DATA_DIR: dir },
+    encoding: 'utf8',
+  });
+  const makeLegacyHook = (fakeSendPath, events) => {
+    const hook = {};
+    for (const ev of events) {
+      const h = {
+        type: 'command',
+        command: `node "${fakeSendPath}" http://127.0.0.1:4310/event --async --agent=antigravity --event=${ev} --response-json`,
+        timeout: 3,
+      };
+      hook[ev] = ev.includes('ToolUse') ? [{ matcher: '*', hooks: [h] }] : [h];
+    }
+    return hook;
+  };
+  try {
+    const legacyEvents = ['SessionStart', 'PreInvocation', 'PreToolUse', 'PostToolUse', 'Stop'];
+    const preserved = { 'context-guard': { PreInvocation: [{ type: 'command', command: 'node ./scripts/checkpoint-hook.mjs', timeout: 3 }] } };
+    fs.writeFileSync(file, JSON.stringify({
+      ...preserved,
+      'my-office': makeLegacyHook('C:/other-checkout/old-my-office/hooks/send.mjs', legacyEvents),
+    }));
+
+    const resInstall = run('install');
+    assert.equal(resInstall.status, 0, resInstall.stdout + resInstall.stderr);
+    const afterInstall = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(afterInstall['my-office'], undefined, 'legacy my-office key should be removed on migration');
+    assert.ok(afterInstall['my-station'], 'my-station key should be written');
+    assert.equal(afterInstall['my-station'].PreToolUse, undefined);
+    assert.deepEqual(afterInstall['context-guard'], preserved['context-guard']);
+
+    // Cross-ROOT uninstall of legacy my-office (with backslashes too)
+    fs.writeFileSync(file, JSON.stringify({
+      ...preserved,
+      'my-office': makeLegacyHook('D:\\legacy\\my-office\\hooks\\send.mjs', ['SessionStart', 'PreInvocation', 'PostToolUse', 'Stop']),
+    }));
+    const resUninstall = run('uninstall');
+    assert.equal(resUninstall.status, 0, resUninstall.stdout + resUninstall.stderr);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), preserved);
+
+    // Non-owned my-office hook must still be refused and preserved
+    const foreign = { ...preserved, 'my-office': { Stop: [{ type: 'command', command: 'echo custom', timeout: 3 }] } };
+    fs.writeFileSync(file, JSON.stringify(foreign));
+    assert.notEqual(run('install').status, 0);
+    assert.equal(run('uninstall').status, 0);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), foreign);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
