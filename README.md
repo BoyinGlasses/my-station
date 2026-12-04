@@ -468,7 +468,7 @@ Then open <http://localhost:4310> (or <http://localhost:4310/?view=2d> for the 2
 
 ### Small things
 
-- English or Vietnamese (Settings → Display).
+- English (`en`), Vietnamese (`vi`), or Thai (`th`) under Settings → Display (or `?lang=en|vi|th`).
 - Graphics: Auto, Low, Medium or High. Auto steps down by itself when frames come late, and remembers it per device.
 - Streamer mode blurs commands, paths and chat for recording.
 - **2D view** (3D | 2D in the top bar, or `?view=2d`): no 3D, just the sessions as rows, quiet on purpose. Approvals
@@ -501,7 +501,7 @@ Then open <http://localhost:4310> (or <http://localhost:4310/?view=2d> for the 2
   keeps its words in `data/vault`: what you wrote and what Claude answered, its title, folder and times, from every
   account, read every 3 hours. No screenshots, commands or their output, so a month of transcripts (GBs) is a few MB.
   The chat's ••• → **History vault**: search everything that was said (with or without Vietnamese accents), read a
-  conversation laid out, and copy `claude --resume <id>` while its transcript is still there. `OFFICE_VAULT=0` turns
+  conversation laid out, and copy `claude --resume <id>` while its transcript is still there. `STATION_VAULT=0` (`OFFICE_VAULT=0` fallback) turns
   it off.
 - **Weekly prompt report** (the vault's second tab, `?vault=report`): the last 7 days of what you wrote to Claude,
   looked at with the chat's prompt-helper rules: how many were clear enough for Claude to act at once (against the
@@ -551,9 +551,9 @@ Then open <http://localhost:4310> (or <http://localhost:4310/?view=2d> for the 2
 
   | Call | When it happens | Off switch |
   | --- | --- | --- |
-  | Plan usage | while a page is open | `OFFICE_USAGE=0` |
-  | GitHub CI check, through your `gh` login | while a page is open | `OFFICE_CI=0` |
-  | Translation into Vietnamese | only in Vietnamese mode | `OFFICE_TRANSLATE=0` |
+  | Plan usage | while a page is open | `STATION_USAGE=0` (`OFFICE_USAGE=0`) |
+  | GitHub CI check, through your `gh` login | while a page is open | `STATION_CI=0` (`OFFICE_CI=0`) |
+  | Summary translation (Vietnamese / Thai) | off by default; opt-in under Settings → More | `STATION_TRANSLATE=0` (`OFFICE_TRANSLATE=0`) |
   | Weather | only after you pick a city | leave the city empty |
   | Rewriting a message for Claude, through Claude Code (your plan) | only when you tap “✨ Rewrite it clearly” in the chat | Settings → More → Group chat |
 
@@ -587,15 +587,20 @@ Then open <http://localhost:4310> (or <http://localhost:4310/?view=2d> for the 2
 
 ## Settings from the environment
 
+Every `STATION_*` variable also accepts its legacy `OFFICE_*` name as a fallback (`STATION_*` takes precedence).
+
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `OFFICE_PORT` | `4310` | The port. |
-| `OFFICE_HOST` | `127.0.0.1` | The address to listen on (`install --lan` sets it for you). |
-| `OFFICE_LANG` | `en` | The language until someone picks one in Settings. |
-| `OFFICE_DATA_DIR` | `data/` | Where the office keeps its files. |
-| `OFFICE_USAGE` | on | `0` stops reading your plan's usage. |
-| `OFFICE_CI` | on | `0` stops checking CI runs with `gh`. |
-| `OFFICE_TRANSLATE` | on | `0` leaves Claude's English descriptions untranslated in Vietnamese mode. |
+| `STATION_PORT` | `4310` | The port (`OFFICE_PORT` fallback). |
+| `STATION_HOST` | `127.0.0.1` | The address to listen on (`install --lan` sets it for you; `OFFICE_HOST` fallback). |
+| `STATION_LANG` | `en` | Initial language (`en`, `vi`, or `th`) until someone picks one in Settings (`OFFICE_LANG` fallback). |
+| `STATION_DATA_DIR` | `data/` | Where My Station keeps its files (`OFFICE_DATA_DIR` fallback). |
+| `STATION_USAGE` | on | `0` stops reading your plan's usage (`OFFICE_USAGE` fallback). |
+| `STATION_CI` | on | `0` stops checking CI runs with `gh` (`OFFICE_CI` fallback). |
+| `STATION_TRANSLATE` | off in UI | `0` disables server-side summary translation (`OFFICE_TRANSLATE` fallback). |
+| `STATION_VAULT` | on | `0` disables the history vault (`OFFICE_VAULT` fallback). |
+| `STATION_AI_ACCOUNTS` | on | `0` disables Codex accounts and Antigravity CLI quota (`OFFICE_AI_ACCOUNTS` fallback). |
+| `STATION_TASK_TIMEOUT_MS` | `1800000` | Timeout in milliseconds for station-owned tasks (`OFFICE_TASK_TIMEOUT_MS` fallback). |
 
 ## Development
 
