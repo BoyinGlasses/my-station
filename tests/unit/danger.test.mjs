@@ -84,6 +84,19 @@ test('dangerKey catches PS/CMD/Git global-flag bypasses and scans mcp/other payl
   assert.equal(dangerKey(bash('powershell -NoProfile -Command "npm test"')), null);
 });
 
+test('dangerKey stays linear (<100ms) on pathological repeated git global flags', () => {
+  const cases = [
+    `git ${'-c a=b '.repeat(60)}status`,
+    `git ${'-c -c '.repeat(60)}status`,
+    `git ${'-c "a" '.repeat(60)}status`,
+    `git ${'--git-dir=/x '.repeat(60)}status`,
+    `git ${'--git-dir /x '.repeat(60)}status`,
+  ];
+  const t0 = performance.now();
+  for (const cmd of cases) assert.equal(dangerKey(bash(cmd)), null);
+  assert.ok(performance.now() - t0 < 100, 'repeated git flags must not backtrack exponentially');
+});
+
 test('safeHttpUrl rejects non-http protocols and quoteShellArg escapes metacharacters', () => {
   assert.equal(safeHttpUrl('https://github.com/org/repo/actions/runs/1'), 'https://github.com/org/repo/actions/runs/1');
   assert.equal(safeHttpUrl('http://localhost:4310'), 'http://localhost:4310');
