@@ -247,7 +247,7 @@ export function setup() {
     bellOn = !bellOn; try { localStorage.setItem('office-bell', bellOn ? '1' : '0'); } catch { /* ignore */ }
     renderBell(); toast(tr(bellOn ? 'topbar.bellOn' : 'topbar.bellOff'));
   });
-  $('btn-night').addEventListener('click', () => { needWorld(); state.nightManual = true; setNight(!night); });
+  $('btn-night').addEventListener('click', () => { if (!needWorld()) { toast(tr('world.noWebgl')); return; } state.nightManual = true; setNight(!night); });
   document.addEventListener('click', (ev) => {
     const c = ev.target.closest('[data-close]'); if (!c) return;
     if (c.closest('#dr-session')) closeSession(); else if (c.closest('#dr-mac')) closeMac(); else if (c.closest('#phone-modal')) $('phone-modal').hidden = true;
