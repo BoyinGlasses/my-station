@@ -60,7 +60,7 @@ function plans() {
     card.append(row);
   }
   const ai = state.ai;
-  const more = [ai?.codex && (ai.codex.cli || ai.codex.list?.length) && ['Codex', codexLine(ai.codex)], ai?.ag && (ai.ag.note !== 'noDb' || ai.ag.list?.length) && ['Antigravity', agLine(ai.ag)]].filter(Boolean);
+  const more = [ai?.codex && (ai.codex.cli || ai.codex.list?.length) && ['Codex', codexLine(ai.codex)], ai?.ag && (ai.ag.cli || ai.ag.list?.length) && ['Antigravity', agLine(ai.ag)]].filter(Boolean);
   for (const [name, [text, lv]] of more) { const row = el('div', 'hm-tool'); row.append(el('b', null, name), el('span', `hm-line is-${lv}`, text)); card.append(row); }
   card.addEventListener('click', (e) => { e.stopPropagation(); togglePlan(true); });   // (not a click outside the card it opens: settings.js closes on those)
   sec.append(card); return sec;
