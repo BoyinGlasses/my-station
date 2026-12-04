@@ -15,11 +15,11 @@ export async function generateMetadata(): Promise<Metadata> {
   const at = (sub: string) => `${SITE}${ROOT}${sub}`, url = at(lang === 'en' ? '/' : `/${lang}/`);
   return {
     ...(SITE && { metadataBase: new URL(SITE) }),
-    title: { absolute: 'My Office' }, description, applicationName: 'My Office',
+    title: { absolute: 'My Station' }, description, applicationName: 'My Station',
     // (on an iPhone's home screen: full screen, its own name; the manifest is app/manifest.ts)
-    appleWebApp: { capable: true, title: 'My Office', statusBarStyle: 'black-translucent' }, formatDetection: { telephone: false },
-    keywords: ['Claude Code', 'AI agents', '3D office', 'developer tools', 'văn phòng 3D', 'Claude Code dashboard'],
-    openGraph: { type: 'website', siteName: 'My Office', title, description, locale: lang === 'vi' ? 'vi_VN' : lang === 'th' ? 'th_TH' : 'en_US', ...(SITE && { url }) },
+    appleWebApp: { capable: true, title: 'My Station', statusBarStyle: 'black-translucent' }, formatDetection: { telephone: false },
+    keywords: ['My Station', 'Claude Code', 'Codex', 'OpenCode', 'Antigravity', 'AI agents', '3D office', 'developer tools'],
+    openGraph: { type: 'website', siteName: 'My Station', title, description, locale: lang === 'vi' ? 'vi_VN' : lang === 'th' ? 'th_TH' : 'en_US', ...(SITE && { url }) },
     twitter: { card: 'summary_large_image', title, description },
     ...(SITE && { alternates: { canonical: url, languages: { en: at('/'), vi: at('/vi/'), th: at('/th/') } } }),
   };

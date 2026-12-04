@@ -72,7 +72,7 @@ export function makeClip() {
     if (rec?.cancel) { finish(); toast(tr('ui.clip.canceled')); return; }
     const mime = mr.mimeType || type || 'video/webm', ext = mime.includes('mp4') ? 'mp4' : 'webm', blob = new Blob(chunks, { type: mime });
     const a = el('a'); a.href = URL.createObjectURL(blob);
-    a.download = `my-office-clip-${new Date().toLocaleString('sv-SE').replace(/[: ]/g, '-').slice(0, 16)}${tall ? '-9x16' : ''}.${ext}`;
+    a.download = `my-station-clip-${new Date().toLocaleString('sv-SE').replace(/[: ]/g, '-').slice(0, 16)}${tall ? '-9x16' : ''}.${ext}`;
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
     finish(); toast(tr('ui.clip.saved', { ext: ext.toUpperCase(), size: fmtBytes(blob.size) }), 6000);
   };

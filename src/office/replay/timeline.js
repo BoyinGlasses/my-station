@@ -138,7 +138,7 @@ async function startRecording() {
     const mime = rec.mimeType || type || 'video/webm', ext = mime.includes('mp4') ? 'mp4' : 'webm';
     const blob = new Blob(recChunks, { type: mime });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-    a.download = `my-office-${new Date().toLocaleString('sv-SE').replace(/[: ]/g, '-').slice(0, 16)}.${ext}`;
+    a.download = `my-station-${new Date().toLocaleString('sv-SE').replace(/[: ]/g, '-').slice(0, 16)}.${ext}`;
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
     if (recorder === rec) recorder = null;
     clearInterval(recTimer); renderRec();

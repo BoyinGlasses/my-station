@@ -7,7 +7,7 @@ const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
 const at = (p: string) => `${BASE}${p}`;
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'My Office', short_name: 'My Office', id: at('/'), start_url: at('/'), scope: at('/'), display: 'standalone', orientation: 'any',
+    name: 'My Station', short_name: 'My Station', id: at('/'), start_url: at('/'), scope: at('/'), display: 'standalone', orientation: 'any',
     background_color: '#0E131B', theme_color: '#0E131B',
     icons: [
       { src: at('/icon-512.png'), sizes: '512x512', type: 'image/png', purpose: 'any' },

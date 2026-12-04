@@ -68,7 +68,7 @@ export function paintNames(g, W, H, s) {
   }
 }
 export function paintMark(g, W, H, s) {
-  const text = 'My Office', pad = 16 * s;
+  const text = 'My Station', pad = 16 * s;
   g.font = `700 ${13 * s}px "Be Vietnam Pro", system-ui, sans-serif`;
   const w = g.measureText(text).width + 40 * s, h = 30 * s, x = W - w - pad, y = H - h - pad;
   g.beginPath(); g.roundRect(x, y, w, h, h / 2); g.fillStyle = 'rgba(14, 19, 27, .72)'; g.fill();
@@ -106,7 +106,7 @@ function shoot() {
     const d = new Date(), p2 = (n) => String(n).padStart(2, '0');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `my-office-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.png`;
+    a.download = `my-station-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.png`;
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     toast(tr('ui.photo.saved', { w: W, h: H }));
     flash();
