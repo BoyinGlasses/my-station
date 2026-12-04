@@ -135,9 +135,9 @@ function codexAdd(L) {
 
 /* ---------- Antigravity (read-only CLI quota via `agy usage --json`) ---------- */
 function agSection(g) {
-  const s = section(g.app || 'Antigravity', g.readOnly ? 'CLI quota (read-only)' : [tr('ai.count', { n: g.list.length }), g.picked && tr('ai.ag.model', { model: g.picked })].filter(Boolean).join(' · '));
+  const s = section(g.app || 'Antigravity', g.readOnly ? tr('ai.ag.readOnly') : [tr('ai.count', { n: g.list.length }), g.picked && tr('ai.ag.model', { model: g.picked })].filter(Boolean).join(' · '));
   s.dataset.tool = 'ag';
-  if (g.note === 'noCli') s.append(el('small', 'acct-warn', 'Antigravity CLI (agy) not detected.'));
+  if (g.note === 'noCli') s.append(el('small', 'acct-warn', tr('ai.ag.noCli')));
   else if (g.note === 'readFailed') s.append(el('small', 'acct-warn', tr('ai.unread')));
   const a = g.list?.[0];
   if (a) {
@@ -146,7 +146,7 @@ function agSection(g) {
     const n = el('span', 'acct-name ai-name'); n.append(el('b', null, nameOf(a)));
     badge(end, a, true);
     if (state.isLocal) {
-      const rf = el('button', 'acct-use', '↻'); rf.type = 'button'; rf.title = 'Refresh quota';
+      const rf = el('button', 'acct-use', '↻'); rf.type = 'button'; rf.title = tr('ai.ag.refresh'); rf.setAttribute('aria-label', tr('ai.ag.refresh'));
       rf.addEventListener('click', async () => { rf.disabled = true; await act('/api/ai/ag/read', {}); rf.disabled = false; });
       end.append(rf);
     }
