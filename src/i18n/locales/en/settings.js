@@ -74,4 +74,6 @@ export default {
   },
   chat: 'Group chat',
   coachNote: 'When you write to a conversation (“To”), the helper points out over the input what Claude could misread. It works on this device and sends nothing; only “✨ Rewrite it clearly” asks Claude.',
+  privacyLocalOnly: 'Privacy settings can only be changed on the {mac}.',
+  privacyFailed: "Couldn't save privacy settings.",
 };

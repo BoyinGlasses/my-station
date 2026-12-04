@@ -71,4 +71,6 @@ export default {
   },
   chat: 'Nhóm chat',
   coachNote: 'Khi “Gửi tới” một cuộc trò chuyện, trợ lý nhắc trên ô nhập những chỗ Claude dễ hiểu sai. Xem ngay trên máy này, không gửi đi đâu; chỉ nút “✨ Viết lại cho rõ” mới nhờ Claude.',
+  privacyLocalOnly: 'Chỉ đổi được cài đặt quyền riêng tư trên {mac}.',
+  privacyFailed: 'Không lưu được cài đặt quyền riêng tư.',
 };
