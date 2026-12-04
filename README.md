@@ -4,7 +4,7 @@
 
 English · [Tiếng Việt](README.vi.md)
 
-A 3D office where your coding agent sessions (Claude Code, Codex, OpenCode, Antigravity, ZCode) come to work. Each session is a character at a desk:
+A 3D office where your coding agent sessions (Claude Code, Codex, OpenCode, Antigravity) come to work. Each session is a character at a desk:
 
 - it walks to the library to read files;
 - it types at its desk while it edits;
@@ -26,7 +26,7 @@ open <http://localhost:4310/?demo>. Or try it online, nothing to install: <https
 
 ## Quick start
 
-You need Node.js 20.9 or newer and a supported coding agent, on macOS, Linux or Windows. For Codex, Antigravity, ZCode and OpenCode, see [multi-agent setup and current capabilities](docs/multi-agent.md). The machine panel (RAM, CPU, disk, dev
+You need Node.js 20.9 or newer and a supported coding agent, on macOS, Linux or Windows. For Codex, Antigravity and OpenCode, see [multi-agent setup and current capabilities](docs/multi-agent.md). The machine panel (RAM, CPU, disk, dev
 servers, cleanup) reads each system its own way; opening a session's IDE window and quitting apps are macOS only.
 
 ```bash

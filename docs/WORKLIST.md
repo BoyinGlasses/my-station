@@ -10,8 +10,8 @@ không đồng nghĩa mọi đề xuất thiết kế đã được duyệt đ�
 
 - Repo đang có nhiều thay đổi chưa commit của người dùng. Kiểm tra diff
   trước khi sửa; không reset, checkout đè hoặc xóa các file chưa theo dõi.
-- Mục tiêu hiện tại là hỗ trợ Claude Code, Codex, OpenCode, Antigravity và
-  ZCode đúng khả năng thực tế. Không đồng nhất tên CLI với model/provider.
+- Mục tiêu hiện tại là hỗ trợ 4 harness: Claude Code, Codex, OpenCode và Antigravity
+  đúng khả năng thực tế. Không đồng nhất tên CLI với model/provider.
 - Không thay toàn bộ chữ hoặc biến `claude` bằng `agent`: một số tính năng
   thực sự chỉ hỗ trợ Claude, một số tên nằm trong dữ liệu đã lưu.
 - Giữ mỗi CLI tự quản lý credential/provider. Không gom khóa API của các

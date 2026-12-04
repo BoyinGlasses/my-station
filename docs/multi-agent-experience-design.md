@@ -5,7 +5,7 @@ Status: draft for review. No runtime behavior has been changed.
 ## Intent
 
 My Office should present itself as an office for coding agents. Claude Code,
-Codex, OpenCode, Antigravity and ZCode already have bridges in this working
+Codex, OpenCode and Antigravity already have bridges in this working
 tree. The product language and available actions should reflect that support.
 
 This first phase makes those integrations understandable and consistent. A
@@ -49,8 +49,7 @@ and remains a scope question for the user.
 | Claude Code | New and continued conversations | Existing continuation behavior | Manual model ID | Tools, questions and plans |
 | Codex | New and continued conversations | Fork, then resume office branch | Listed models or manual ID | Individual allow/deny when native hooks issue a request |
 | OpenCode | New and continued conversations | Fork, then resume office branch | Listed models or manual ID | No office approval bridge; CLI may reject requests |
-| Antigravity | New and continued office conversations | Not resumed by the office | Listed models or manual ID | No office approval bridge |
-| ZCode | New and continued office conversations | Not resumed by the office | CLI configuration | No office approval bridge; retain confirmation-gated mode |
+| Antigravity | New and continued office conversations | Fork if advertised, or resume | Listed models or manual ID | One-time allow/deny via ACP |
 
 These are current integration limits, not promises of equivalent features.
 CLI commands and protocols remain as currently implemented in this phase.

@@ -8,7 +8,7 @@
 
 Văn phòng chibi 3D cho thấy các session Claude Code đang làm gì, kèm bảng "Máy Mac" để xem RAM, CPU, ổ đĩa và giải phóng.
 
-Xem [hướng dẫn cài và giới hạn hiện tại](docs/multi-agent.md) cho Codex, Antigravity, ZCode và OpenCode. Mỗi agent tiếp tục dùng provider và thông tin đăng nhập riêng.
+Xem [hướng dẫn cài và giới hạn hiện tại](docs/multi-agent.md) cho Codex, Antigravity và OpenCode. Mỗi agent tiếp tục dùng provider và thông tin đăng nhập riêng.
 
 Mở: http://localhost:4310 · Xem thử không cần Claude Code: http://localhost:4310/?demo · Xem online, không cần cài: https://boyinglasses.github.io/my-station/vi/
 
