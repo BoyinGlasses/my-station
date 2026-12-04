@@ -23,5 +23,18 @@ test('@smoke R10: no-WebGL fallback stays in 2D without infinite retry loop or c
   await page.waitForTimeout(400);
   await expect(page.locator('#lite')).toBeVisible();
   await expect(page.locator('#stage .no-webgl-msg')).toHaveCount(1);
+
+  // Night switch and Settings 3D controls (Scenery, Time, Quality) must guard missing WebGL cleanly.
+  await page.locator('#btn-night').click();
+  await expect(page.locator('#toast')).toContainText(/WebGL/i);
+  await page.locator('#btn-look').click();
+  await expect(page.locator('#pop-look')).toBeVisible();
+  await page.locator('[data-scene="country"]').click();
+  await page.locator('[data-time="night"]').click();
+  await page.locator('[data-st-tab="display"]').click();
+  await page.locator('[data-quality="low"]').click();
+  await page.waitForTimeout(200);
+  await expect(page.locator('#lite')).toBeVisible();
+  await expect(page.locator('#stage .no-webgl-msg')).toHaveCount(1);
   expect(errors).toEqual([]);
 });
