@@ -88,7 +88,7 @@ export function buildTimeline(items, from, to) {
       else { if (e.type === 'prompt') mark(r, t, 'prompt', e.label); open(r, t, OF_TYPE[e.type] || 'think', e.label); }
     } else if (m.k === 'stats' && m.s) {
       // a tool finished: back to thinking (only the main agent's tools; subagents report their own)
-      if (m.s.sid) keyMap.set(m.s.id, m.s.sid);
+      if (m.s.sid) row(m.s.id, null, m.s.name, m.s.sid);
       const r = rows.get(m.post && m.post !== 'main' ? `${keyOf(m.s.id)}|${m.post}` : keyOf(m.s.id));
       if (r?.cur && TOOL.has(r.cur.kind)) open(r, t, 'think');
     } else if (m.k === 'sess' && m.s) {
