@@ -39,6 +39,38 @@ const EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 
 // The hooks post each event to the office: curl where the shell has it (macOS, Linux), a small node script on Windows.
 // Paths use forward slashes there, which both cmd and Git Bash accept.
 const WIN = process.platform === 'win32', fwd = (p) => p.replace(/\\/g, '/');
+const SHELL_UNSAFE = /[\s&|<>^%()'"`!$]/;
+function winShortPath(p) {
+  if (!WIN || !SHELL_UNSAFE.test(p)) return p;
+  try {
+    const out = execFileSync('cmd.exe', ['/d', '/c', 'for %I in ("%_MS_PATH%") do @echo %~sI'], {
+      env: { ...process.env, _MS_PATH: p },
+      encoding: 'utf8',
+      windowsHide: true,
+      windowsVerbatimArguments: true,
+      timeout: 3000,
+    }).trim();
+    if (out && !SHELL_UNSAFE.test(out) && fs.existsSync(out)) return out;
+  } catch { /* fall through */ }
+  return p;
+}
+// Windows hook hosts use cmd, PowerShell, and CreateProcess; resolve an absolute space-safe executable so CWD node.exe/cmd cannot hijack hooks.
+function hookNodeBin({ allowWrapper = false } = {}) {
+  if (!WIN) return `"${fwd(process.execPath)}"`;
+  const short = winShortPath(process.execPath);
+  if (!SHELL_UNSAFE.test(short)) return fwd(short);
+  if (allowWrapper) {
+    try {
+      const wrap = path.join(DATA_DIR, 'node-hook.cmd');
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(wrap, `@echo off\r\n"${process.execPath}" %*\r\n`);
+      const shortWrap = winShortPath(wrap);
+      if (!SHELL_UNSAFE.test(shortWrap)) return fwd(shortWrap);
+    } catch { /* fall through */ }
+  }
+  return `"${fwd(process.execPath)}"`;
+}
+const hookSend = (opts) => `${hookNodeBin(opts)} "${fwd(path.join(ROOT, 'hooks', 'send.mjs'))}"`;
 const SEND = WIN ? `"${fwd(process.execPath)}" "${fwd(path.join(ROOT, 'hooks', 'send.mjs'))}"` : '';
 // `wait`: the seconds a hook waits for the office's answer (0: fire and forget). The approval and question hooks say how
 // long in an X-Office-Wait header: the office holds a request 45 s while a page looks, and up to this long only while
@@ -223,6 +255,7 @@ async function uninstallShared() {
     try { execFileSync('pkill', ['-f', MENUBAR_BIN], { stdio: 'ignore' }); } catch { /* not running */ }
     fs.rmSync(path.dirname(MENUBAR_APP), { recursive: true, force: true }); ok(tr('cli.uninstall.menubar'));
   }
+  await fsp.rm(path.join(DATA_DIR, 'node-hook.cmd'), { force: true });
 }
 async function hasOtherBridgeInstalled(exceptAgent) {
   for (const a of ALL_AGENTS) {
@@ -266,8 +299,7 @@ async function uninstallClaude({ skipShared = false, file = SETTINGS } = {}) {
 }
 const AGY_EVENTS = ['SessionStart', 'PreInvocation', 'PostToolUse', 'Stop'];
 const AGY_LEGACY_EVENTS = ['SessionStart', 'PreInvocation', 'PreToolUse', 'PostToolUse', 'Stop'];
-const AGY_SEND = `${WIN ? 'node' : `"${fwd(process.execPath)}"`} "${fwd(path.join(ROOT, 'hooks', 'send.mjs'))}"`;
-const agyCommand = (event) => `${AGY_SEND} http://127.0.0.1:${PORT}/event --fast --agent=antigravity --event=${event} --response-json`;
+const agyCommand = (event, send = hookSend()) => `${send} http://127.0.0.1:${PORT}/event --fast --agent=antigravity --event=${event} --response-json`;
 const AGY_SEND_MARKER = /(?:^|["'/\s])hooks\/send\.mjs(?:["'\s]|$)/i;
 const agyMatchesShape = (hook, events) => !!hook && Object.keys(hook).length === events.length && events.every((ev) => {
   const handlers = hook?.[ev];
@@ -283,9 +315,10 @@ async function installAntigravity({ skipFinish = false, file = SETTINGS } = {}) 
   const cfg = await readSettings(file);
   if (cfg['my-station'] && !agyOwned(cfg['my-station'])) throw new Error(`Refusing to overwrite existing my-station hook in ${file}`);
   if (cfg['my-office'] && !agyOwned(cfg['my-office'])) throw new Error(`Refusing to overwrite existing my-office hook in ${file}`);
+  const send = hookSend({ allowWrapper: true });
   const hook = {};
   for (const ev of AGY_EVENTS) {
-    const handler = { type: 'command', command: agyCommand(ev), timeout: 3 };
+    const handler = { type: 'command', command: agyCommand(ev, send), timeout: 3 };
     hook[ev] = ev.includes('ToolUse') ? [{ matcher: '*', hooks: [handler] }] : [handler];
   }
   const migrated = !!(cfg['my-office'] && agyOwned(cfg['my-office']));
@@ -344,14 +377,13 @@ async function uninstallOpenCode({ file = SETTINGS } = {}) {
   console.log('OpenCode: station plugin removed if present.');
 }
 const CODEX_EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest', 'SubagentStart', 'SubagentStop', 'Stop', 'Interrupt', 'PreCompact'];
-// Windows hook hosts use both cmd and PowerShell; a quoted executable needs different invocation syntax in each.
-const CODEX_SEND = `${WIN ? 'node' : `"${fwd(process.execPath)}"`} "${fwd(path.join(ROOT, 'hooks', 'send.mjs'))}"`;
-const CODEX_CMD = `${CODEX_SEND} http://127.0.0.1:${PORT}/event --async --agent=codex`;
 const oursCodex = (h) => typeof h?.command === 'string' && h.command.includes(fwd(path.join(ROOT, 'hooks', 'send.mjs'))) && h.command.includes('--agent=codex');
 async function installCodex({ skipFinish = false, file = SETTINGS } = {}) {
   const cfg = await readSettings(file); cfg.hooks ||= {}; let added = 0;
-  const definitions = CODEX_EVENTS.map((ev) => ({ ev, command: CODEX_CMD, timeout: 3, route: '/event', async: true }));
-  if (!args.includes('--no-approve')) definitions.push({ ev: 'PermissionRequest', command: `${CODEX_SEND} http://127.0.0.1:${PORT}/hook/permission --wait ${WAIT_S} --agent=codex`, timeout: WAIT_S + 5, route: '/hook/permission', async: false });
+  const send = hookSend({ allowWrapper: true });
+  const codexCmd = `${send} http://127.0.0.1:${PORT}/event --async --agent=codex`;
+  const definitions = CODEX_EVENTS.map((ev) => ({ ev, command: codexCmd, timeout: 3, route: '/event', async: true }));
+  if (!args.includes('--no-approve')) definitions.push({ ev: 'PermissionRequest', command: `${send} http://127.0.0.1:${PORT}/hook/permission --wait ${WAIT_S} --agent=codex`, timeout: WAIT_S + 5, route: '/hook/permission', async: false });
   for (const { ev, command, timeout, route, async: isAsync } of definitions) {
     const list = (cfg.hooks[ev] ||= []);
     const owned = list.flatMap((e) => e.hooks || []).filter((h) => oursCodex(h) && h.command.includes(route));
