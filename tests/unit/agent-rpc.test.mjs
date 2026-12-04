@@ -140,3 +140,44 @@ test('ACP child subagent permission with kind=allow and legacy OpenCode #variant
     assert.equal(saved.permOut.outcome.optionId, 'yes');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('Codex separates commentary from final_answer and tracks item/started for fileChange/mcp/webSearch', { timeout: 10000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-codex-items-'));
+  try {
+    const script = path.join(dir, 'codex-items.mjs');
+    fs.writeFileSync(script, `import readline from 'node:readline';
+      const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
+      for await (const line of readline.createInterface({ input: process.stdin })) {
+        const q = JSON.parse(line);
+        if (q.method === 'initialize') send({ id: q.id, result: {} });
+        else if (q.method === 'thread/start') send({ id: q.id, result: { thread: { id: 'th1' } } });
+        else if (q.method === 'turn/start') {
+          send({ id: q.id, result: { turn: { id: 'turn1' } } });
+          send({ method: 'item/started', params: { threadId: 'th1', item: { id: 'fc1', type: 'fileChange', changes: [{ path: 'src/a.ts' }] } } });
+          send({ method: 'item/completed', params: { threadId: 'th1', item: { id: 'fc1', type: 'fileChange', changes: [{ path: 'src/a.ts' }] } } });
+          send({ method: 'item/started', params: { threadId: 'th1', item: { id: 'ws1', type: 'webSearch', query: 'node 22' } } });
+          send({ method: 'item/completed', params: { threadId: 'th1', item: { id: 'ws1', type: 'webSearch', query: 'node 22' } } });
+          send({ method: 'item/completed', params: { threadId: 'th1', item: { id: 'm1', type: 'agentMessage', phase: 'commentary', text: 'Let me think step by step...' } } });
+          send({ method: 'item/completed', params: { threadId: 'th1', item: { id: 'm2', type: 'agentMessage', phase: 'final_answer', text: 'Final concise answer.' } } });
+          send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id: 'turn1', status: 'completed' } } });
+        }
+      }
+    `);
+    const events = [], steps = [];
+    let finish; const done = new Promise((r) => { finish = r; });
+    const tasks = createTasks({
+      dataDir: dir, claude: () => null,
+      codex: () => ({ file: process.execPath, args: [script], protocol: 'codex' }),
+      env: () => process.env,
+      onStep: (_t, x) => steps.push(x),
+      onEvent: (_t, e) => events.push(e),
+      onDone: finish,
+    });
+    assert.equal(tasks.start({ dir, text: 'check', from: { agent: 'codex' } }).ok, true);
+    const t = await done;
+    assert.equal(t.result, 'Final concise answer.');
+    assert.deepEqual(steps.map((s) => s.name), ['Edit', 'WebSearch']);
+    assert.ok(events.some((e) => e.hook_event_name === 'PreToolUse' && e.tool_name === 'Edit'));
+    assert.ok(events.some((e) => e.hook_event_name === 'PostToolUse' && e.tool_name === 'WebSearch'));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

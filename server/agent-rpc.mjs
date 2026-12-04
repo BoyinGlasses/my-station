@@ -68,7 +68,7 @@ export function createAgentRpc(bin, args, { cwd, env, onNotify, onRequest, onClo
 }
 
 export function runAgent(t, { onEvent, onStep, onPermission, onDone }) {
-  const codex = t.agent === 'codex', calls = new Map(), messages = new Map();
+  const codex = t.agent === 'codex', calls = new Map(), messages = new Map(), finalMessages = new Map();
   const maxMs = Number(process.env.STATION_TASK_TIMEOUT_MS || process.env.OFFICE_TASK_TIMEOUT_MS) || 30 * 60_000;
   let done = false, events = Promise.resolve(), turnResolve, turnReject;
   const turn = new Promise((resolve, reject) => { turnResolve = resolve; turnReject = reject; });
@@ -118,11 +118,36 @@ export function runAgent(t, { onEvent, onStep, onPermission, onDone }) {
       if (done || t.stopped) return;
       if (codex) {
         if (p?.threadId !== t.sid) return;
+        const codexToolOf = (item) => {
+          if (item.type === 'commandExecution') return { name: 'Bash', input: { command: Array.isArray(item.command) ? item.command.join(' ') : String(item.command || '') } };
+          if (item.type === 'fileChange') return { name: 'Edit', input: { file_path: item.changes?.[0]?.path || item.path || item.grantRoot || 'files' } };
+          if (item.type === 'mcpToolCall') return { name: item.server ? `mcp__${item.server}__${item.tool || 'call'}` : (item.tool || 'mcp'), input: item.arguments || {} };
+          if (item.type === 'webSearch') return { name: 'WebSearch', input: { query: String(item.query || '') } };
+          if (item.type === 'collabAgentToolCall') return { name: 'Agent', input: { description: String(item.prompt || item.tool || 'subagent') } };
+          return null;
+        };
         if (method === 'turn/started') t.turnId = p.turn?.id;
+        if (method === 'item/started') {
+          const item = p.item || {}, ct = codexToolOf(item);
+          if (ct && item.id && !calls.has(item.id)) step(item.id, ct.name, ct.input);
+        }
         if (method === 'item/completed') {
           const item = p.item || {};
-          if (item.type === 'agentMessage') { messages.set(item.id, String(item.text || '')); t.result = [...messages.values()].join('\n').slice(0, 120000); }
-          if (item.type === 'commandExecution') { step(item.id, 'Bash', { command: item.command }); emit(item.exitCode ? 'PostToolUseFailure' : 'PostToolUse', { tool_name: 'Bash', tool_input: { command: item.command } }); }
+          if (item.type === 'agentMessage') {
+            const txt = String(item.text || '');
+            messages.set(item.id, txt);
+            if (!item.phase || item.phase === 'final_answer') finalMessages.set(item.id, txt);
+            const src = finalMessages.size ? finalMessages : messages;
+            t.result = [...src.values()].filter(Boolean).join('\n').slice(0, 120000);
+          }
+          const ct = codexToolOf(item);
+          if (ct) {
+            if (!calls.has(item.id)) step(item.id, ct.name, ct.input);
+            const tool = calls.get(item.id) || normalizeTool(t.agent, ct.name, ct.input);
+            calls.delete(item.id);
+            const failed = Boolean(item.exitCode || item.status === 'failed' || item.error);
+            emit(failed ? 'PostToolUseFailure' : 'PostToolUse', { tool_name: tool.name, tool_input: tool.input });
+          }
         }
         if (method === 'turn/completed') {
           if (p.turn?.status === 'failed') t.error = p.turn.error?.message || 'Agent turn failed';

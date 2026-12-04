@@ -256,16 +256,17 @@ export function createTranscripts({
     if (s.agent && s.agent !== 'claude') {
       if (agentId) return [];
       const agentHistory = getAgentHistory();
+      let baseItems = s.history || [];
+      if (s.agent === 'codex' && s.codexTranscript) {
+        const fromDisk = await readCodexHistory({ root: path.join(process.env.CODEX_HOME || path.join(home, '.codex'), 'sessions'), file: s.codexTranscript, sid: s.sid.slice('codex:'.length), n });
+        if (fromDisk.length) baseItems = fromDisk;
+      }
       const branch = getThreads().get(s.sid), branchSid = branch?.sid && `${s.agent}:${branch.sid}`;
       if (branchSid && branchSid !== s.sid) {
         const items = bySid(branchSid)?.history || agentHistory.read(branchSid);
-        if (items.length) return [...(s.history || []), ...items].slice(-n);
+        if (items.length) return [...baseItems, ...items].slice(-n);
       }
-      if (s.agent === 'codex' && s.codexTranscript) {
-        const items = await readCodexHistory({ root: path.join(process.env.CODEX_HOME || path.join(home, '.codex'), 'sessions'), file: s.codexTranscript, sid: s.sid.slice('codex:'.length), n });
-        if (items.length) return items;
-      }
-      return (s.history || []).slice(-n);
+      return baseItems.slice(-n);
     }
     let file = transcriptOf(s);
     if (agentId) {
