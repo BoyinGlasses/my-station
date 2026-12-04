@@ -266,19 +266,21 @@ async function hasOtherBridgeInstalled(exceptAgent) {
 }
 async function uninstall() {
   if (ALL) {
-    await uninstallClaude({ skipShared: true, file: settingsFor('claude') });
+    await uninstallClaude({ file: settingsFor('claude') });
     await uninstallCodex({ file: settingsFor('codex') });
     await uninstallOpenCode({ file: settingsFor('opencode') });
     await uninstallAntigravity({ file: settingsFor('antigravity') });
     await uninstallShared();
     return;
   }
-  if (AGENT === 'opencode') return uninstallOpenCode();
-  if (AGENT === 'codex') return uninstallCodex();
-  if (AGENT === 'antigravity') return uninstallAntigravity();
-  return uninstallClaude();
+  if (AGENT === 'opencode') await uninstallOpenCode();
+  else if (AGENT === 'codex') await uninstallCodex();
+  else if (AGENT === 'antigravity') await uninstallAntigravity();
+  else await uninstallClaude();
+  // Only remove machine-wide service/VSIX/menubar when working on real settings and no other harness bridge remains.
+  if (!opt('--settings') && !(await hasOtherBridgeInstalled(AGENT))) await uninstallShared();
 }
-async function uninstallClaude({ skipShared = false, file = SETTINGS } = {}) {
+async function uninstallClaude({ file = SETTINGS } = {}) {
   console.log(tr('cli.uninstall.title'));
   const cfg = await readSettings(file); let removed = 0;
   for (const [ev, list] of Object.entries(cfg.hooks || {})) {
@@ -294,8 +296,6 @@ async function uninstallClaude({ skipShared = false, file = SETTINGS } = {}) {
   const otel = removeOtel(cfg);   // (only the keys install added, still as it wrote them)
   if (otel.kept.length) warn(tr('cli.uninstall.otelKept', { keys: otel.kept.join(', ') }));
   if (removed || otel.removed) { await writeSettings(cfg, file); ok(tr('cli.uninstall.removed', { n: removed + otel.removed, file })); } else ok(tr('cli.uninstall.none'));
-  // Only remove machine-wide service/VSIX/menubar when working on real settings and no other harness bridge remains.
-  if (!skipShared && !opt('--settings') && !(await hasOtherBridgeInstalled('claude'))) await uninstallShared();
 }
 const AGY_EVENTS = ['SessionStart', 'PreInvocation', 'PostToolUse', 'Stop'];
 const AGY_LEGACY_EVENTS = ['SessionStart', 'PreInvocation', 'PreToolUse', 'PostToolUse', 'Stop'];
