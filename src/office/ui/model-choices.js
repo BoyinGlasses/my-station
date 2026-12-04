@@ -5,7 +5,7 @@ import { t as tr } from '../../i18n/index.js';
 export function modelChoices(input) {
   const filter = el('input', 'zc-model-filter');
   filter.type = 'search'; filter.hidden = true; filter.autocomplete = 'off';
-  filter.placeholder = 'Filter models…'; filter.setAttribute('aria-label', 'Filter models');
+  filter.placeholder = tr('chat.task.modelFilter'); filter.setAttribute('aria-label', tr('chat.task.modelFilterLabel'));
   const select = el('select', 'zc-model-list'); select.hidden = true; select.setAttribute('aria-label', tr('chat.task.selectModel'));
   const element = el('div', 'zc-model-choices'), status = el('small', 'zc-model-status'), retry = el('button', 'zc-model-retry', tr('chat.task.modelRetry'));
   status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); retry.type = 'button'; retry.hidden = true;
@@ -63,7 +63,7 @@ export function modelChoices(input) {
     if (!result?.ok || !Array.isArray(result.models)) { status.textContent = tr('chat.task.modelFailed'); retry.hidden = false; return; }
     if (!result.models.length) { status.textContent = tr('chat.task.modelEmpty'); retry.hidden = false; return; }
     allModels = result.models;
-    baseStatus = result.source === 'cli-aliases' ? tr('chat.task.modelAliases') : allModels.length > 12 ? `${allModels.length} models` : '';
+    baseStatus = result.source === 'cli-aliases' ? tr('chat.task.modelAliases') : allModels.length > 12 ? tr('chat.task.modelCount', { n: allModels.length }) : '';
     filter.hidden = allModels.length <= 12;
     drawOptions('');
     select.hidden = false;
