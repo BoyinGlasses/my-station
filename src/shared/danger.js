@@ -2,7 +2,9 @@
 // from a phone, not at all (deny or leave it to the Mac). Used by the page (ui/permissions.js) and by the server, which
 // checks what a phone may answer. Patterns adapted from cubicle-crew (MIT, public/util.js). The key names the reason,
 // under perm.danger in the locales.
-const GIT_FLAGS = String.raw`(?:\s+(?:-(?:C|c)\s+(?:"[^"]*"|'[^']*'|\S+)|--(?:git-dir|work-tree|namespace|super-prefix|config-env)(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)|--?[a-zA-Z][a-zA-Z0-9-]*(?:=(?:"[^"]*"|'[^']*'|\S+))?))*`;
+const GIT_VAL_OPT = String.raw`(?:[Cc]|-(?:git-dir|work-tree|namespace|super-prefix|config-env))`;
+const GIT_VAL = String.raw`(?:"[^"]*"|'[^']*'|[^\s"']\S*)`;
+const GIT_FLAGS = String.raw`(?:\s+(?:-${GIT_VAL_OPT}\s+${GIT_VAL}|-(?!${GIT_VAL_OPT}(?:\s|$))-?[a-zA-Z][a-zA-Z0-9-]*(?:=${GIT_VAL})?))*`;
 const SCAN_TYPES = new Set(['bash', 'mcp', 'other']);
 
 export const DANGER = [
