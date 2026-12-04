@@ -36,7 +36,6 @@ import { watchAntigravity } from './antigravity-runs.mjs';
 import { report as promptReport } from './prompt-report.mjs';
 import { testCounts, testRunner } from './testrun.mjs';
 import { scanUsage, blankUsage, ctxMax } from './usage.mjs';
-import next from 'next';
 import { buildTimeline } from '../src/shared/timeline.js';
 import { dangerKey } from '../src/shared/danger.js';
 import { createChatEngine, REACTIONS } from '../src/shared/chat-engine.js';
@@ -1727,6 +1726,7 @@ const BUILD = (() => { try { return fs.readFileSync(path.join(ROOT, envOf('DIST_
 const liftService = createLiftService({ dataDir: DATA_DIR, build: BUILD, version: (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || ''; } catch { return ''; } })() });
 let nextHandle = (_req, res) => { res.writeHead(503).end('UI disabled'); };
 if (!NO_NEXT) {
+  const { default: next } = await import('next');
   const nextApp = next({ dev: DEV, dir: ROOT, hostname: HOST, port: PORT, httpServer: server });
   nextHandle = nextApp.getRequestHandler();
   try { await nextApp.prepare(); }
