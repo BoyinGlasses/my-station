@@ -12,7 +12,7 @@ const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 export function createTunnel({
-  dataDir, port, host, prefs, server, osAdapter, alive, actionLog, tr, currentPin, rcAtStartup, bgOut, pushOut,
+  dataDir, port, host, prefs, server, osAdapter, alive, actionLog, tr, currentPin, rcAtStartup, bgOut, pushOut, isOffline = () => false,
 }) {
   const lanFixed = host !== '127.0.0.1' && host !== 'localhost';
   const lanServers = new Map();
@@ -108,8 +108,9 @@ export function createTunnel({
 
   function setTunnelDomain(domainHost) {
     domainHost = String(domainHost || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    if (domainHost && isOffline()) return { ok: false, message: tr('server.tunnel.offline') };
     if (domainJob && !['done', 'error'].includes(domainJob.state)) return { ok: false, message: tr('server.tunnel.busy') };
-    const again = () => { if (prefs.get('tunnel')) { stopTunnel(); startTunnel(); } };
+    const again = () => { if (prefs.get('tunnel') && !isOffline()) { stopTunnel(); startTunnel(); } };
     if (!domainHost) { prefs.set('tunnelNamed', undefined); domainJob = null; again(); return { ok: true }; }
     if (!/^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domainHost)) return { ok: false, message: tr('server.tunnel.badHost') };
     const job = domainJob = { state: 'login', host: domainHost, note: '' };
@@ -173,7 +174,7 @@ export function createTunnel({
   }
 
   async function startTunnel() {
-    if (tunnel.pid || tunnel.state === 'download' || tunnel.state === 'starting') return;
+    if (isOffline() || tunnel.pid || tunnel.state === 'download' || tunnel.state === 'starting') return;
     keepAwake(true);
     const gen = ++tunnel.gen;
     tunnel.state = 'starting'; tunnel.error = ''; tunnel.url = ''; tunnel.host = '';
