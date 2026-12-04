@@ -130,7 +130,7 @@ export function createCodexAccounts({ dir, seat, bin, procs = async () => [], op
     if (pid) mine.add(pid);
     const got = [];
     try {
-      await conn.request('initialize', { clientInfo: { name: 'my-office', title: 'My Office', version: '1' }, capabilities: null }, timeout);
+      await conn.request('initialize', { clientInfo: { name: 'my-station', title: 'My Station', version: '1.0.0' }, capabilities: null }, timeout);
       conn.notify('initialized');
       for (const [method, params] of calls) {
         try { got.push(await conn.request(method, params, timeout)); }
@@ -240,7 +240,7 @@ export function createCodexAccounts({ dir, seat, bin, procs = async () => [], op
     L.timer = setTimeout(() => end('failed', 'timeout'), 15 * 60e3); L.timer.unref?.();
     (async () => {
       try {
-        await conn.request('initialize', { clientInfo: { name: 'my-office', title: 'My Office', version: '1' }, capabilities: null });
+        await conn.request('initialize', { clientInfo: { name: 'my-station', title: 'My Station', version: '1.0.0' }, capabilities: null });
         conn.notify('initialized');
         const res = await conn.request('account/login/start', { type: 'chatgpt' });
         if (!res?.authUrl) { end('failed', ''); return; }

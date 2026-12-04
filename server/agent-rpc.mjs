@@ -185,8 +185,8 @@ export function runAgent(t, { onEvent, onStep, onPermission, onDone }) {
   };
   (async () => {
     try {
-      const init = await rpc.request('initialize', codex ? { clientInfo: { name: 'my_office', version: '0.6.0' }, capabilities: {} }
-        : { protocolVersion: 1, clientInfo: { name: 'my-office', version: '0.6.0' }, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
+      const init = await rpc.request('initialize', codex ? { clientInfo: { name: 'my_station', version: '1.0.0' }, capabilities: {} }
+        : { protocolVersion: 1, clientInfo: { name: 'my-station', version: '1.0.0' }, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
       if (t.stopped) return;
       if (codex) {
         rpc.notify('initialized');

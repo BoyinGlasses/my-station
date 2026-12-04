@@ -24,7 +24,7 @@ export async function listModels(agent, bin, cwd) {
   });
   const rpc = createAgentRpc(bin, ['app-server'], options), items = [], cursors = new Set();
   try {
-    await rpc.request('initialize', { clientInfo: { name: 'my_office', version: '0.6.0' } }, 15000);
+    await rpc.request('initialize', { clientInfo: { name: 'my_station', version: '1.0.0' } }, 15000);
     rpc.notify('initialized');
     let cursor;
     do {
