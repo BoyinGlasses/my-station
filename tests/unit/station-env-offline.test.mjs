@@ -13,7 +13,6 @@ import { createPrefs } from '../../server/prefs.mjs';
 import { createClaudeAccounts } from '../../server/claude-accounts.mjs';
 import { createCodexAccounts } from '../../server/codex-accounts.mjs';
 import { createPush } from '../../server/push.mjs';
-import { createGit } from '../../server/git.mjs';
 import { createTunnel } from '../../server/tunnel.mjs';
 import { createTranslator } from '../../server/translate.mjs';
 import { createAntigravityUsage } from '../../server/antigravity-usage.mjs';
