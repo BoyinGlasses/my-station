@@ -89,7 +89,7 @@ test('createAgentRpc.close resolves promptly even when a grandchild keeps stdout
     let subPid = 0;
     const ready = new Promise((resolve) => {
       const rpc = createAgentRpc({ file: process.execPath, args: [childScript] }, [], {
-        cwd: dir, env: process.env,
+        cwd: os.tmpdir(), env: process.env,
         onNotify: (m, p) => { if (m === 'ready') { subPid = p.pid; resolve(rpc); } },
       });
     });
