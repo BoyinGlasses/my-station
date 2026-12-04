@@ -34,6 +34,8 @@ test('reading an auth.json: who, the plan, the usage windows, out until when', (
   assert.ok(outUntil({ windows: [{ pct: 20, resetsAt: now + 9e6 }], reached: true, at: now }, now) > now);   // (Codex says a limit is reached)
   assert.equal(codexProgram('/Users/x/.antigravity-ide/extensions/openai.chatgpt-26/bin/macos-aarch64/codex -c a=b app-server'), 'Antigravity IDE');
   assert.equal(codexProgram('node /opt/homebrew/bin/codex'), 'terminal');
+  assert.equal(codexProgram('"C:\\Users\\dev\\.vscode\\extensions\\openai.chatgpt-1.0\\bin\\codex.exe" app-server'), 'VS Code');
+  assert.equal(codexProgram('"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\dev\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js" app-server'), 'terminal');
   assert.equal(codexProgram('/usr/bin/codex-code-mode-host'), '');
 });
 

@@ -53,8 +53,8 @@ export function outUntil(a, now = Date.now()) {
 // the program a running codex is, from its command line ('' when it is no codex): which editor's extension, or a terminal
 export function codexProgram(args) {
   const a = String(args || '');
-  if (!/(^|[\\/])codex(\.exe)?( |$)/.test(a)) return '';
-  const ed = EDITORS.find(({ dot }) => a.includes(`${path.sep}${dot}${path.sep}`) || a.includes(`/${dot}/`));
+  if (!/(?:^|[\\/"'])codex(?:\.exe|\.js)?(?=["'\s]|$)/i.test(a)) return '';
+  const ed = EDITORS.find(({ dot }) => a.includes(`${path.sep}${dot}${path.sep}`) || a.includes(`/${dot}/`) || a.includes(`\\${dot}\\`));
   return ed ? ed.label : 'terminal';
 }
 
@@ -77,7 +77,7 @@ export function createCodexAccounts({ dir, seat, bin, procs = async () => [], op
 
   async function writeSecret(file, text) {
     await fsp.mkdir(path.dirname(file), { recursive: true });
-    const tmp = `${file}.office-tmp`;
+    const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     await fsp.writeFile(tmp, text, { mode: 0o600 });
     await fsp.rename(tmp, file);
   }
