@@ -33,7 +33,7 @@ const stillOurs = (k, v) => (k === 'OTEL_EXPORTER_OTLP_ENDPOINT' ? /^http:\/\/12
 export const markedKeys = (env) => String(env?.[MARK] || '').split(',').map((k) => k.trim()).filter((k) => TELEMETRY.test(k));
 
 /** Managed settings (an organisation's policy) on this computer: their env blocks, read only. */
-export function managedEnvs(dir = process.env.OFFICE_MANAGED_DIR || (process.platform === 'darwin' ? '/Library/Application Support/ClaudeCode'
+export function managedEnvs(dir = process.env.STATION_MANAGED_DIR || process.env.OFFICE_MANAGED_DIR || (process.platform === 'darwin' ? '/Library/Application Support/ClaudeCode'
   : process.platform === 'win32' ? 'C:\\Program Files\\ClaudeCode' : '/etc/claude-code')) {
   const files = [path.join(dir, 'managed-settings.json')];
   try { for (const f of fs.readdirSync(path.join(dir, 'managed-settings.d')).sort()) if (f.endsWith('.json')) files.push(path.join(dir, 'managed-settings.d', f)); } catch { /* none */ }
