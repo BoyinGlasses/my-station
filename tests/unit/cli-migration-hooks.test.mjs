@@ -265,3 +265,80 @@ test('Codex and Antigravity hooks use absolute node invocation and resist Window
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('single-agent uninstall runs shared cleanup only when no other bridge remains', { timeout: 25_000 }, () => {
+  const cli = path.resolve('bin/cli.mjs');
+  for (const agent of ['codex', 'opencode', 'antigravity']) {
+    const other = agent === 'codex' ? 'antigravity' : 'codex';
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `station-uninst-${agent}-`));
+    const appdata = path.join(dir, 'appdata');
+    const dataDir = path.join(dir, 'data');
+    const env = {
+      ...process.env,
+      HOME: dir,
+      USERPROFILE: dir,
+      APPDATA: appdata,
+      LOCALAPPDATA: path.join(dir, 'localapp'),
+      XDG_CONFIG_HOME: path.join(dir, 'xdg'),
+      CODEX_HOME: path.join(dir, 'codex'),
+      CLAUDE_CONFIG_DIR: path.join(dir, 'claude'),
+      STATION_DATA_DIR: dataDir,
+      OFFICE_DATA_DIR: dataDir,
+      STATION_OPENCODE_BIN: path.join(dir, 'no-opencode'),
+      PATH: '',
+      Path: '',
+    };
+    const editorBase = process.platform === 'darwin' ? path.join(dir, 'Library', 'Application Support')
+      : process.platform === 'win32' ? appdata : path.join(dir, '.config');
+    const editorSettings = path.join(editorBase, 'Code', 'User', 'settings.json');
+    const wrapperPath = path.join(dataDir, 'claude-switch.sh');
+    const nodeWrap = path.join(dataDir, 'node-hook.cmd');
+    const winVbs = path.join(appdata, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'My Station.vbs');
+    const seedShared = () => {
+      fs.mkdirSync(path.dirname(editorSettings), { recursive: true });
+      fs.writeFileSync(editorSettings, JSON.stringify({ 'claudeCode.claudeProcessWrapper': wrapperPath, keep: true }));
+      fs.mkdirSync(dataDir, { recursive: true });
+      fs.writeFileSync(nodeWrap, '@echo off\r\n');
+      if (process.platform === 'win32') {
+        fs.mkdirSync(path.dirname(winVbs), { recursive: true });
+        fs.writeFileSync(winVbs, "' test startup\r\n");
+      }
+    };
+    const run = (...cliArgs) => {
+      const r = spawnSync(process.execPath, [cli, ...cliArgs], { env, encoding: 'utf8' });
+      assert.equal(r.status, 0, `${cliArgs.join(' ')} failed: ${r.stdout}${r.stderr}`);
+      return r;
+    };
+    try {
+      // 1. Both agent and another bridge installed -> uninstalling agent must SKIP shared cleanup
+      run('install', '--agent', agent, '--no-panel', '--no-menubar');
+      run('install', '--agent', other, '--no-panel', '--no-menubar');
+      seedShared();
+      run('uninstall', '--agent', agent);
+      assert.equal(JSON.parse(fs.readFileSync(editorSettings, 'utf8'))['claudeCode.claudeProcessWrapper'], wrapperPath, `${agent}: must skip shared cleanup while ${other} remains`);
+      assert.equal(fs.existsSync(nodeWrap), true, `${agent}: must keep node-hook.cmd while ${other} remains`);
+      if (process.platform === 'win32') assert.equal(fs.existsSync(winVbs), true, `${agent}: must keep startup service while ${other} remains`);
+
+      // 2. Remove the other bridge, re-install only target agent -> uninstalling agent MUST run shared cleanup
+      run('uninstall', '--agent', other);
+      run('install', '--agent', agent, '--no-panel', '--no-menubar');
+      seedShared();
+      run('uninstall', '--agent', agent);
+      const afterEditor = JSON.parse(fs.readFileSync(editorSettings, 'utf8'));
+      assert.equal(afterEditor['claudeCode.claudeProcessWrapper'], undefined, `${agent}: must unwrap editors when last bridge is uninstalled`);
+      assert.equal(afterEditor.keep, true);
+      assert.equal(fs.existsSync(nodeWrap), false, `${agent}: must remove node-hook.cmd when last bridge is uninstalled`);
+      if (process.platform === 'win32') assert.equal(fs.existsSync(winVbs), false, `${agent}: must remove startup service when last bridge is uninstalled`);
+
+      // 3. Passing --settings must skip shared cleanup even when no other bridge exists
+      const custom = path.join(dir, `custom-${agent}${agent === 'opencode' ? '.js' : '.json'}`);
+      run('install', '--agent', agent, '--settings', custom);
+      seedShared();
+      run('uninstall', '--agent', agent, '--settings', custom);
+      assert.equal(JSON.parse(fs.readFileSync(editorSettings, 'utf8'))['claudeCode.claudeProcessWrapper'], wrapperPath, `${agent}: --settings must skip shared cleanup`);
+      if (process.platform === 'win32') assert.equal(fs.existsSync(winVbs), true, `${agent}: --settings must keep startup service`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
