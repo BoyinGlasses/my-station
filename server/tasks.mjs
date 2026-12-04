@@ -184,12 +184,13 @@ export function createTasks({ dataDir, claude, codex = () => null, opencode = ()
   /** A session the office started told it which it is (its SessionStart hook): a background one by its short id, a `-p`
       run by its task's id; its session id, and its inbox (where a note can reach it while it works). */
   function bind({ job = '', task = '', sid = '', inbox = '' } = {}) {
-    if (!sid || (!job && !task)) return;
+    if (!sid || (!job && !task)) return null;
     const t = task ? running.get(task) : [...running.values()].find((x) => x.job === job);
-    if (t) { t.sid ||= sid; if (inbox) t.inbox = inbox; if (job) t.hooked = true; return; }   // (hooked: the office's settings are in that session, its long-waiting hooks too)
-    if (!job) return;
+    if (t) { t.sid ||= sid; if (inbox) t.inbox = inbox; if (job) t.hooked = true; return t; }   // (hooked: the office's settings are in that session, its long-waiting hooks too)
+    if (!job) return null;
     binds.set(job, { sid, inbox, at: Date.now() });   // (its task learns its short id a moment later)
     for (const [k, v] of binds) if (binds.size > 20 || Date.now() - v.at > 120e3) binds.delete(k);
+    return null;
   }
   /** Its turn is over (the session's Stop / StopFailure hook): what it said, or what went wrong. */
   function settle(id, { result = '', error = '' } = {}) {
@@ -209,7 +210,10 @@ export function createTasks({ dataDir, claude, codex = () => null, opencode = ()
   }
   return { start, stop, bind, settle, list: () => [...running.values()].map(pub),
     /** the running task a session is (or carries on), as it is kept: null when none */
-    of: (sid) => (sid && [...running.values()].find((t) => [t.sid, t.from?.sid].some((s) => s && (t.agent === 'claude' ? s : `${t.agent}:${s}`) === sid))) || null,
+    of: (sid) => (sid && [...running.values()].find((t) => {
+      const match = (s) => s && (t.agent === 'claude' ? s : `${t.agent}:${s}`) === sid;
+      return match(t.sid) || (!t.from?.fork && !t.sid && match(t.from?.sid));
+    })) || null,
     /** a running task by its id, or by the conversation it carries on in the office's chat (from.orig) */
     get: (id) => running.get(id) || null,
     byKey: (key) => (key && [...running.values()].find((t) => t.from?.orig === key)) || null };
