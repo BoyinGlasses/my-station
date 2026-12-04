@@ -66,6 +66,8 @@ export default {
       season: 'Seasonal decorations (Halloween, Christmas, Lunar New Year)',
       drill: 'A fire drill every quarter (15:00, the quarter’s first working day)',
       coach: 'Prompt helper: tips when you write to Claude',
+      offline: 'Offline / Privacy mode (disable external translate, weather, tunnel, push)',
+      translate: 'Auto-translate summaries via Google Translate (opt-in)',
     },
     nightLabel: 'Night',
     nightTitle: 'Night / day',

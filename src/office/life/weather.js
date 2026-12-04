@@ -22,6 +22,8 @@ const WX_ICON = (c) => (c === 0 ? '☀️' : c <= 2 ? '🌤' : c === 3 ? '☁️
 export const wx = { city: '', code: null, temp: null, cloud: 0, rain: 0, storm: false, fog: false, at: 0, flashAt: 0, flash: 0 };
 export const wxChip = () => (wx.city && wx.code != null ? ` · ${WX_ICON(wx.code)} ${Math.round(wx.temp)}°` : '');
 async function fetchWeather() {
+  if (state.offlineMode) return;
+  try { if (localStorage.getItem('office-offline') === 'on') return; } catch { /* ignore */ }
   const c = WX_CITIES[wx.city]; if (!c) return;
   try {
     const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${c[1]}&longitude=${c[2]}&current=temperature_2m,weather_code,precipitation,cloud_cover&timezone=auto`);

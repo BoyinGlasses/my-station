@@ -30,7 +30,7 @@ export function createApprovals({
     }
     return focused;
   };
-  const pushOut = (msg) => { if (push.count() && !officeFocused()) push.notify(msg).catch(() => {}); };
+  const pushOut = (msg) => { if (!prefs.get('offlineMode') && push.count() && !officeFocused()) push.notify(msg).catch(() => {}); };
 
   const barWatch = createBarWatch({
     idle: () => (process.env.OFFICE_IDLE_SEC !== undefined ? Number(process.env.OFFICE_IDLE_SEC) : process.platform === 'darwin' ? idleSeconds() : Infinity),

@@ -66,6 +66,8 @@ export default {
       season: 'Trang trí theo mùa (Halloween, Noel, Tết)',
       drill: 'Diễn tập PCCC mỗi quý (15:00 ngày làm việc đầu quý)',
       coach: 'Trợ lý soạn prompt: gợi ý khi nhắn cho Claude',
+      offline: 'Chế độ Offline / Riêng tư (tắt dịch ngoài, thời tiết, tunnel, push)',
+      translate: 'Tự động dịch tóm tắt qua Google Translate (chủ động bật)',
     },
     nightLabel: 'Ban đêm',
     nightTitle: 'Ban đêm / ban ngày',

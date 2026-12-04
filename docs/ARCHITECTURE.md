@@ -135,7 +135,7 @@ engine switches to demo mode and talks to no API.
 | `life/seasons.js` | 234 | Seasonal decorations: Halloween, Christmas, Tết. |
 | `life/tests.js` | 116 | The test board: a screen on a stand in the server room (in the small office, on the wall by the racks) with a row for each session at a desk. |
 | `life/trophies.js` | 121 | The trophy cabinet and the opening plaque. |
-| `life/weather.js` | 90 | Real weather outside (Open-Meteo). |
+| `life/weather.js` | 92 | Real weather outside (Open-Meteo). |
 | `life/your-turn.js` | 37 | "Your turn": sessions that finished or wait for you. |
 | `net/live.js` | 275 | The live connection: sessions, desks, teams, events. |
 | `people/accountant.js` | 256 | The accountant (company floor): her desk in the director's office, the day's API cost on her screen, the report to the director at 17:30, and a word with whoever spends the most when the plan's limit gets near. |
@@ -206,7 +206,7 @@ engine switches to demo mode and talks to no API.
 | `ui/session-account.js` | 54 | "Change account" in a session's drawer (on this computer only): the accounts of the plan card, each with what it has left. |
 | `ui/session-compose.js` | 127 | Writing to a session from its own page: a box under the conversation, the same way as the group chat's "Gửi tới" (POST /api/tasks { sid, text, images, chat: true }; a session at work asks first, then POST /api/tasks/steer). |
 | `ui/session-drawer.js` | 332 | The session drawer: chat, steps, subagents. |
-| `ui/settings.js` | 126 | Settings popover: backdrop, floor plan, look, time, toggles. |
+| `ui/settings.js` | 152 | Settings popover: backdrop, floor plan, look, time, toggles. |
 | `ui/stranded.js` | 159 | "Việc bỏ quên" in the Mac drawer: the worktrees and checkouts of the repositories the office knows that still hold work (files not committed, commits not pushed, stashes), and worktrees with nothing left in them that could go. |
 | `ui/stuck.js` | 97 | Stuck sessions ("Ngắt vòng lặp kẹt", server/loops.mjs): the card in the group chat (what repeats, Stop, a hint for Claude) and the row in Settings → More (on or off, after how many failures, after how many minutes of spending with nothing edited). |
 | `ui/task-sheet.js` | 105 | "Giao việc": giving Claude work from the group chat (server/tasks.mjs runs it on the Mac). |

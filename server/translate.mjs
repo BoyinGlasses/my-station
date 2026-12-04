@@ -5,7 +5,8 @@ import path from 'node:path';
 
 const VI_CHARS = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
 
-export function createTranslator({ dataDir, redact, enabled = process.env.OFFICE_TRANSLATE !== '0', lang, onTranslated }) {
+export function createTranslator({ dataDir, redact, enabled = () => process.env.STATION_TRANSLATE === '1' || process.env.OFFICE_TRANSLATE === '1', lang, onTranslated }) {
+  const isEnabled = typeof enabled === 'function' ? enabled : () => !!enabled;
   const file = path.join(dataDir, 'vi-cache.json');
   let viCache = {};
   try { viCache = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* first run */ }
@@ -43,7 +44,7 @@ export function createTranslator({ dataDir, redact, enabled = process.env.OFFICE
   // Never blocks hook handling: returns redacted or cached text immediately, translating in the background.
   async function toVi(text) {
     text = redact(String(text || ''));
-    if (!enabled || lang() !== 'vi' || !text || VI_CHARS.test(text) || !/[a-z]{3}/i.test(text)) return text;
+    if (!isEnabled() || lang() !== 'vi' || !text || VI_CHARS.test(text) || !/[a-z]{3}/i.test(text)) return text;
     if (viCache[text]) return viCache[text];
     fetchVi(text).then((late) => {
       if (!late || late === text) return;

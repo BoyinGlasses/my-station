@@ -105,6 +105,7 @@ const tilde = (p) => (!p ? '' : p === HOME ? '~' : p.startsWith(HOME + path.sep)
 const { toVi, cached: viCached } = createTranslator({
   dataDir: DATA_DIR,
   redact,
+  enabled: () => !prefs.get('offlineMode') && (process.env.STATION_TRANSLATE === '1' || process.env.OFFICE_TRANSLATE === '1' || !!prefs.get('translate')),
   lang: () => prefs.lang(),
   onTranslated: (from, to) => {
     for (const x of feed) { if (x.label === from) x.label = to; if (x.desc === from) x.desc = to; }
@@ -1272,6 +1273,7 @@ const server = http.createServer((req, res) => {
     if (!isLoopback(req) || !sameOrigin || (req.method === 'POST' && !String(req.headers['content-type'] || '').startsWith('application/json'))) { json(res, 403, { ok: false, message: tr('server.api.approveOnMac') }); return; }
     if (req.method === 'GET') { Promise.race([bgRun.probe(findClaude()).catch(() => null), new Promise((r) => setTimeout(r, 4000))]).then(() => json(res, 200, tunnelOut())); return; }   // (whether this Claude Code has background sessions: looked at once)
     withJson(req, res, (b) => {
+      if (b?.on && prefs.get('offlineMode')) { json(res, 403, { ok: false, message: 'Offline / Privacy mode is enabled.' }); return; }
       prefs.set('tunnel', b?.on ? true : undefined);
       fsp.appendFile(ACTION_LOG, `${new Date().toISOString()} tunnel ${b?.on ? 'on' : 'off'}\n`).catch(() => {});
       if (b?.on) startTunnel(); else stopTunnel();
@@ -1537,6 +1539,19 @@ const server = http.createServer((req, res) => {
       prefs.set('cacheNudge', b?.nudge ? true : undefined);
       fsp.appendFile(ACTION_LOG, `${new Date().toISOString()} cache nudge ${b?.nudge ? 'on' : 'off'}\n`).catch(() => {});
       json(res, 200, { ok: true, nudge: !!prefs.get('cacheNudge') });
+    });
+    return;
+  }
+  if (url.pathname === '/api/privacy' && (req.method === 'GET' || req.method === 'POST')) {
+    if (!isLoopback(req) || (req.method === 'POST' && (!sameOriginOf(req) || !String(req.headers['content-type'] || '').startsWith('application/json')))) { json(res, 403, { ok: false, message: tr('server.forbidden') }); return; }
+    if (req.method === 'GET') { json(res, 200, { ok: true, offline: !!prefs.get('offlineMode'), translate: !!prefs.get('translate') }); return; }
+    withJson(req, res, (b) => {
+      if (typeof b?.offline === 'boolean') {
+        prefs.set('offlineMode', b.offline ? true : undefined);
+        if (b.offline) { prefs.set('tunnel', undefined); stopTunnel(); }
+      }
+      if (typeof b?.translate === 'boolean') prefs.set('translate', b.translate ? true : undefined);
+      json(res, 200, { ok: true, offline: !!prefs.get('offlineMode'), translate: !!prefs.get('translate') });
     });
     return;
   }

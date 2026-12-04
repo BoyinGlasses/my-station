@@ -124,7 +124,7 @@ export default async function SettingsPanel() {
           <div className="pop-toggles">{toggle('coach', true)}</div>
           <p className="pop-note">{t('settings.coachNote')}</p>
           <h3>{t('settings.behaviour')}</h3>
-          <div className="pop-toggles">{toggle('sound', true)}{toggle('perm', true)}{toggle('drill', true)}</div>
+          <div className="pop-toggles">{toggle('sound', true)}{toggle('perm', true)}{toggle('drill', true)}{toggle('offline', false)}{toggle('translate', false)}</div>
           <div className="pop-acts"><button id="btn-tips" className="tb-btn" type="button"><span data-icon="sparkle"></span><span className="lbl">{t('tips.again')}</span></button></div>
           {/* the models of a session and its subagents (src/office/ui/models.js fills it in from the server; on the Mac only) */}
           <div className="st-loop" id="st-models" hidden>

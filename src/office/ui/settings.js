@@ -75,11 +75,29 @@ function setToggle(k, v) {
     try { localStorage.setItem('office-season', v ? 'on' : 'off'); } catch { /* storage blocked */ }
     toast(tr(v ? 'settings.seasonOn' : 'settings.seasonOff')); setTimeout(() => location.reload(), 300);
   }
+  if (k === 'offline') {
+    state.offlineMode = v;
+    try { localStorage.setItem('office-offline', v ? 'on' : 'off'); } catch { /* storage blocked */ }
+    if (!STATIC) fetch('/api/privacy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ offline: v }) }).catch(() => {});
+  }
+  if (k === 'translate') {
+    state.translateOn = v;
+    try { localStorage.setItem('office-translate', v ? 'on' : 'off'); } catch { /* storage blocked */ }
+    if (!STATIC) fetch('/api/privacy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ translate: v }) }).catch(() => {});
+  }
   syncToggles();
 }
 export function syncToggles() {
-  let seasonOn = true, coachOn = true, drillOn = true; try { seasonOn = localStorage.getItem('office-season') !== 'off'; coachOn = localStorage.getItem('office-coach') !== 'off'; drillOn = localStorage.getItem('office-drill') !== 'off'; } catch { /* storage blocked */ }
-  const val = { sound: sfx.on, autocam: state.camAuto, perm: state.permOn, stream: state.streamer, zones: state.zonesOn, season: seasonOn, coach: coachOn, drill: drillOn };
+  let seasonOn = true, coachOn = true, drillOn = true, offlineOn = !!state.offlineMode, translateOn = !!state.translateOn;
+  try {
+    seasonOn = localStorage.getItem('office-season') !== 'off';
+    coachOn = localStorage.getItem('office-coach') !== 'off';
+    drillOn = localStorage.getItem('office-drill') !== 'off';
+    if (state.offlineMode === undefined) offlineOn = localStorage.getItem('office-offline') === 'on';
+    if (state.translateOn === undefined) translateOn = localStorage.getItem('office-translate') === 'on';
+  } catch { /* storage blocked */ }
+  state.offlineMode = offlineOn; state.translateOn = translateOn;
+  const val = { sound: sfx.on, autocam: state.camAuto, perm: state.permOn, stream: state.streamer, zones: state.zonesOn, season: seasonOn, coach: coachOn, drill: drillOn, offline: offlineOn, translate: translateOn };
   labels.domElement.classList.toggle('show-zones', state.zonesOn);
   for (const b of document.querySelectorAll('[data-tgl]')) b.setAttribute('aria-checked', String(!!val[b.dataset.tgl]));
 }
@@ -117,6 +135,14 @@ export function setup() {
     const tg = e.target.closest('[data-tgl]'); if (tg) setToggle(tg.dataset.tgl, tg.getAttribute('aria-checked') !== 'true');
   });
   document.body.classList.toggle('is-stream', state.streamer);
+  if (!STATIC && state.isLocal) {
+    fetch('/api/privacy').then((r) => (r.ok ? r.json() : null)).then((d) => {
+      if (!d?.ok) return;
+      state.offlineMode = !!d.offline; state.translateOn = !!d.translate;
+      try { localStorage.setItem('office-offline', state.offlineMode ? 'on' : 'off'); localStorage.setItem('office-translate', state.translateOn ? 'on' : 'off'); } catch { /* ignore */ }
+      syncToggles();
+    }).catch(() => {});
+  }
   // graphics: the picked button, and which level Auto is using now
   const syncQuality = () => {
     for (const b of document.querySelectorAll('[data-quality]')) b.setAttribute('aria-pressed', String(b.dataset.quality === quality.choice));
