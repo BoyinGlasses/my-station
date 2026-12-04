@@ -1,4 +1,4 @@
-// The other AI tools' accounts in the plan card (src/office/ui/ai-accounts.js; server/codex-accounts.mjs, antigravity-accounts.mjs)
+// The other AI tools' accounts in the plan card (src/office/ui/ai-accounts.js; server/codex-accounts.mjs, antigravity-usage.mjs)
 export default {
   title: 'Plan limits',
   tab: { signedOut: 'Not signed in', apiKey: 'API key', pending: 'Switch waiting', reading: 'Reading…', out: 'Out until {when}' },
@@ -56,5 +56,8 @@ export default {
     autoOn: 'When the model in use is 90% used or out, the next account with plenty left: at once if {app} is closed, otherwise while you are away or when you close it.',
     autoOff: 'Off: {app} stays on the account in use.',
     awayOk: 'Switch quietly while you are away ({min} minutes without a key or the mouse, or a locked screen) and nothing is working: {app} reopens behind, with every window, tab and Claude conversation, and the app you had in front stays in front',
+    readOnly: 'CLI quota (read-only)',
+    noCli: 'Antigravity CLI (agy) not detected.',
+    refresh: 'Refresh quota',
   },
 };

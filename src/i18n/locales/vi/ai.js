@@ -56,5 +56,8 @@ export default {
     autoOn: 'Model đang dùng tốn từ 90% hoặc hết là đổi sang tài khoản kế còn nhiều: ngay nếu {app} đang tắt, còn không thì lúc bạn rời máy hoặc tắt nó.',
     autoOff: 'Tắt: {app} ở yên tài khoản đang dùng.',
     awayOk: 'Đổi lặng lẽ lúc bạn rời máy ({min} phút không chạm phím, chuột, hoặc khoá màn hình) khi không có gì đang chạy: {app} mở lại phía sau, đủ cửa sổ, tab và hội thoại Claude, app bạn đang để trước mặt vẫn ở trước',
+    readOnly: 'Quota từ CLI (chỉ đọc)',
+    noCli: 'Không tìm thấy Antigravity CLI (agy).',
+    refresh: 'Làm mới quota',
   },
 };
