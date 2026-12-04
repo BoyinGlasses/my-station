@@ -124,3 +124,56 @@ test('Antigravity installer migrates and uninstalls legacy my-office hooks from 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('OpenCode installer migrates and uninstalls legacy my-office.js from another install ROOT', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-oc-migrate-'));
+  const plugins = path.join(dir, 'plugins');
+  fs.mkdirSync(plugins, { recursive: true });
+  const target = path.join(plugins, 'my-station.js');
+  const legacy = path.join(plugins, 'my-office.js');
+  const cli = path.resolve('bin/cli.mjs');
+  const env = {
+    ...process.env,
+    HOME: dir,
+    USERPROFILE: dir,
+    LOCALAPPDATA: path.join(dir, 'localapp'),
+    APPDATA: path.join(dir, 'appdata'),
+    PATH: '',
+    Path: '',
+    STATION_DATA_DIR: dir,
+    STATION_OPENCODE_BIN: path.join(dir, 'no-opencode'),
+  };
+  const run = (op) => spawnSync(process.execPath, [cli, op, '--agent', 'opencode', '--settings', target], { env, encoding: 'utf8' });
+  const legacyBody = 'import { createOfficePlugin, createOpenCode2Plugin } from "file:///C:/other-checkout/old-my-office/hooks/opencode.mjs";\nexport default createOfficePlugin(4310);\n';
+  try {
+    // Install with cross-ROOT legacy my-office.js present should remove my-office.js
+    fs.writeFileSync(legacy, legacyBody);
+    const r1 = run('install');
+    assert.equal(r1.status, 0, r1.stdout + r1.stderr);
+    assert.equal(fs.existsSync(target), true, 'my-station.js should be installed');
+    assert.equal(fs.existsSync(legacy), false, 'cross-ROOT legacy my-office.js should be removed');
+
+    // Upgrade existing my-station.js coming from another ROOT should succeed
+    fs.writeFileSync(target, 'import { createOfficePlugin, createOpenCode2Plugin } from "file:///opt/old-station/hooks/opencode.mjs";\nexport default process.env.OFFICE_OPENCODE_V1 === \'1\' ? createOfficePlugin(4310) : createOpenCode2Plugin(4310);\n');
+    const r2 = run('install');
+    assert.equal(r2.status, 0, r2.stdout + r2.stderr);
+    assert.match(fs.readFileSync(target, 'utf8'), /hooks\/opencode\.mjs/);
+
+    // Uninstall should remove both my-station.js and cross-ROOT legacy my-office.js
+    fs.writeFileSync(legacy, legacyBody);
+    const r3 = run('uninstall');
+    assert.equal(r3.status, 0, r3.stdout + r3.stderr);
+    assert.equal(fs.existsSync(target), false);
+    assert.equal(fs.existsSync(legacy), false);
+
+    // Foreign user my-office.js must never be deleted
+    const foreignBody = 'export default () => ({ custom: true });\n';
+    fs.writeFileSync(legacy, foreignBody);
+    assert.equal(run('install').status, 0);
+    assert.equal(fs.readFileSync(legacy, 'utf8'), foreignBody);
+    assert.equal(run('uninstall').status, 0);
+    assert.equal(fs.readFileSync(legacy, 'utf8'), foreignBody);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
