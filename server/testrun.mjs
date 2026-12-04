@@ -22,7 +22,8 @@ const RUNNERS = [
 ];
 const PREFIX = /^(?:(?:\w+=\S*|timeout\s+\S+|time|nice|command|exec|npx|pnpx|bunx|pnpm\s+(?:exec|dlx)|yarn\s+dlx|uv\s+run|poetry\s+run|pipenv\s+run|bundle\s+exec)\s+)+/;
 
-const SHELL_WRAP = /^(?:(?:powershell(?:\.exe)?|pwsh(?:\.exe)?)\s+(?:-[A-Za-z]+\s+)*-(?:Command|c)\s+|cmd(?:\.exe)?\s+\/c\s+|(?:ba|z|da)?sh\s+-[a-z]*c\s+)(['"]?)([\s\S]*)\1$/i;
+const PS_FLAG = String.raw`-(?:(?:ExecutionPolicy|ep|WindowStyle|w|InputFormat|if|OutputFormat|of|WorkingDirectory|wd|Version|v|ConfigurationName|CustomPipeName|SettingsFile)\s+(?:"[^"]*"|'[^']*'|\S+)|[A-Za-z]+)\s+`;
+const SHELL_WRAP = new RegExp(`^(?:(?:powershell(?:\\.exe)?|pwsh(?:\\.exe)?)\\s+(?:${PS_FLAG})*?-(?:Command|c)\\s+|cmd(?:\\.exe)?\\s+(?:\\/[a-z]\\s+)*\\/c\\s+|(?:ba|z|da)?sh\\s+-[a-z]*c\\s+)(['"]?)([\\s\\S]*)\\1$`, 'i');
 
 /** The runner a command starts ('vitest', 'npm test', 'pytest'…), or null when it starts none. */
 export function testRunner(command) {
