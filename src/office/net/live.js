@@ -19,6 +19,7 @@ import { setTrophies } from '../life/trophies.js';
 import { setLiftService } from '../life/lift-service.js';
 import { onEvent } from '../life/incidents.js';
 import { onPerm, perms, renderPerms, reportPresence } from '../ui/permissions.js';
+import { syncPrivacy } from '../ui/settings.js';
 import { renderPhone } from '../ui/topbar.js';
 import { setTenure } from '../people/farewell.js';
 import { t as tr } from '../../i18n/index.js';
@@ -186,6 +187,7 @@ export function applyMsg(d, quiet = false) {
       perms.clear(); for (const p of d.perms || []) perms.set(p.id, p); renderPerms(); reportPresence();
       if (!quiet) chatLoad();
       state.isLocal = !!d.local; state.lanUrl = d.lan || null; state.lanBase = d.lanBase || null; state.phonePin = d.pin || null; state.tsUrl = d.ts || null; state.tsHere = !!d.tsHere; state.phoneApprove = !!d.phoneApprove; state.phoneTasks = !!d.phoneTasks; state.lanFixed = !!d.lanFixed;
+      if (!quiet) syncPrivacy();
       if (d.build) { if (state.build && d.build !== state.build) reloadSoon(); else state.build = d.build; }
       state.todos = d.todos || []; onTodos();
       if (d.trophies) setTrophies(d.trophies);
