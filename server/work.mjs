@@ -77,7 +77,7 @@ export function createWork({
       case 'Read': return `📖 ${tr('chat.step.read', { f: f(i.file_path) })}`;
       case 'Edit': case 'MultiEdit': case 'NotebookEdit': return `✏️ ${tr('chat.step.edit', { f: f(i.file_path || i.notebook_path) })}`;
       case 'Write': return `📝 ${tr('chat.step.write', { f: f(i.file_path) })}`;
-      case 'Bash': return `▶ ${c(i.description || i.command)}`;
+      case 'Bash': case 'PowerShell': return `▶ ${c(i.description || i.command)}`;
       case 'Grep': case 'Glob': return `🔍 ${c(i.pattern, 50)}`;
       case 'WebSearch': return `🌐 ${c(i.query, 60)}`;
       case 'WebFetch': try { return `🌐 ${new URL(i.url).host}`; } catch { return '🌐'; }
