@@ -20,7 +20,7 @@ const GH_RAW = [process.env.GH_PATH, path.join(os.homedir(), '.local/bin/gh'), '
   ...String(process.env.PATH || '').split(path.delimiter).filter(Boolean).map((d) => path.join(d, EXE))].find((p) => p && fs.existsSync(p)) || null;
 const GH = GH_RAW ? cliCommand(GH_RAW) || { file: GH_RAW } : null;
 const runGh = (args, cwd, timeout = 15000) => run(GH.file, [...(GH.args || []), ...args], cwd, timeout);
-const CI_ON = process.env.OFFICE_CI !== '0';
+const ciOn = () => (process.env.STATION_CI ?? process.env.OFFICE_CI) !== '0';
 
 /**
  * @param {{ onRepo: (r: object) => void, onCommit: (r: object, subject: string) => void, onPush: (r: object) => void, onCi: (r: object, was: string|null) => void, onRelease?: (r: object, tag: string) => void }} o
@@ -73,7 +73,7 @@ export function createGit({ onRepo, onCommit, onPush, onCi, onRelease = () => {}
     for (const root of [...repos.keys()]) if (!live.has(root)) repos.delete(root);
   }
   async function pollCiNow() {
-    if (!CI_ON || !GH) return;
+    if (!ciOn() || !GH) return;
     for (const r of [...repos.values()]) {
       if (!r.branch) continue;
       const out = await runGh(['run', 'list', '--limit', '10', '--branch', r.branch, '--json', 'status,conclusion,workflowName,url,event'], r.root, 15000);
@@ -106,6 +106,6 @@ export function createGit({ onRepo, onCommit, onPush, onCi, onRelease = () => {}
     pollCi: () => (ciPolling ??= pollCiNow().finally(() => { ciPolling = null; })),
     repoOf: (cwd) => repos.get(roots.get(cwd)) || null,
     rootOf,
-    ghAvailable: !!GH && CI_ON,
+    get ghAvailable() { return !!GH && ciOn(); },
   };
 }
