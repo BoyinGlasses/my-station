@@ -6,7 +6,8 @@ import { dangerKey } from '../src/shared/danger.js';
 import { holdPlan, createBarWatch, backAtMac, PHONE_HOLD_MS, BACK_SEC } from './mac-hold.mjs';
 import { redact } from './redact.mjs';
 
-const HOLD_MS = Math.min(45_000, Number(process.env.OFFICE_HOLD_MS) || 45_000);
+const HOLD_MS = Math.min(45_000, Number(process.env.STATION_HOLD_MS || process.env.OFFICE_HOLD_MS) || 45_000);
+const TASK_HOLD_MS = Math.min(PHONE_HOLD_MS, Number(process.env.STATION_TASK_HOLD_MS || process.env.OFFICE_TASK_HOLD_MS) || PHONE_HOLD_MS);
 const DENY_HOLD_MS = 40_000;
 const ASK_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
 const NO_VERDICT = /^(Auto mode could not evaluate|Classifier unavailable)/i;
@@ -79,11 +80,11 @@ export function createApprovals({
   const permPub = (p) => ({
     id: p.id, agent: p.agent || 'claude', sess: p.sess, name: p.name, tool: p.tool, type: p.type,
     label: p.label, detail: p.detail, remember: p.remember, at: p.at, until: p.until,
-    kind: p.kind || 'perm', questions: p.questions, plan: p.plan,
+    kind: p.kind || 'perm', questions: p.questions, plan: p.plan, headless: !!p.headless,
   });
 
   async function keepForPhone(id, why) {
-    const p = pending.get(id); if (!p || p.long) return;
+    const p = pending.get(id); if (!p || p.long || p.headless) return;
     const left = p.at + p.limit - Date.now();
     if (!p.phone && phoneCanAnswer() && left > 15_000) {
       const idle = await barWatch.fresh(4000);
@@ -148,7 +149,8 @@ export function createApprovals({
       const id = crypto.randomUUID(), now = Date.now(), s = bySid(`${t.agent}:${t.sid}`);
       const entry = {
         id, agent: t.agent, task: t.id, sess: s?.id || null, name: t.from?.name || s?.name || t.agent,
-        tool: tool.name, type: c.type, label: c.label, detail: permDetail({ tool_input: tool.input }), at: now, until: now + HOLD_MS,
+        tool: tool.name, type: c.type, label: c.label, detail: permDetail({ tool_input: tool.input }),
+        at: now, until: now + TASK_HOLD_MS, limit: TASK_HOLD_MS, long: false, headless: true,
         resolve: (body) => {
           try {
             const out = JSON.parse(body).hookSpecificOutput;
@@ -164,7 +166,7 @@ export function createApprovals({
         }));
         entry.detail = entry.questions.map((q) => q.question).join('\n');
       }
-      entry.timer = setTimeout(() => giveBack(id, 'timeout'), HOLD_MS);
+      entry.timer = setTimeout(() => giveBack(id, 'timeout'), TASK_HOLD_MS);
       pending.set(id, entry);
       if (s) { s.status = 'wait'; broadcast({ k: 'sess', s: pub(s) }); }
       broadcast({ k: 'perm', p: permPub(entry) });
@@ -178,28 +180,33 @@ export function createApprovals({
     const lh = longHold(p, long); if (lh.skip) { res.writeHead(200).end(''); return; }
     const agent = p?.agent === 'codex' ? 'codex' : 'claude';
     const matchesRun = (t) => (t.from?.agent || 'claude') === agent && (t.sid === p.session_id || t.from?.sid === p.session_id);
-    const ours = !!p?.session_id && push.count() > 0 && !!prefs.get('phoneApprove') && tasks.list().some(matchesRun);
-    const plan = long ? { ms: 0, by: null } : await holdNow(limit), hold = plan.ms, forPhone = plan.by === 'phone';
-    if (!p || !p.session_id || ASK_TOOLS.has(p.tool_name) || (!hold && !ours && !long)) { res.writeHead(200).end(''); return; }
+    const run = p?.session_id ? tasks.list().find(matchesRun) : null;
+    // Office-owned Codex RPC runs already handle permissions natively via app-server; avoid duplicate hook cards.
+    if (agent === 'codex' && run) { res.writeHead(200).end(''); return; }
+    const headless = !!run && run.mode === 'print';
+    const ours = !!run && push.count() > 0 && !!prefs.get('phoneApprove');
+    const plan = long || headless ? { ms: headless ? Math.min(TASK_HOLD_MS, limit) : 0, by: null } : await holdNow(limit), hold = plan.ms, forPhone = plan.by === 'phone';
+    if (!p || !p.session_id || ASK_TOOLS.has(p.tool_name) || (!hold && !ours && !long && !headless)) { res.writeHead(200).end(''); return; }
     const sid = agent === 'codex' ? `codex:${p.session_id}` : p.session_id;
     let s = bySid(sid); if (!s) { await scanSessions(); s = bySid(sid); }
     const tool = normalizeTool(agent, p.tool_name, p.tool_input);
     const c = await classifyVi(tool.name, tool.input);
     const suggestion = agent === 'claude' && Array.isArray(p.permission_suggestions) ? p.permission_suggestions.find((x) => x && x.type === 'addRules' && x.behavior === 'allow') || null : null;
     const id = crypto.randomUUID(), now = Date.now();
+    const holdDur = headless ? Math.min(TASK_HOLD_MS, limit) : (hold || HOLD_MS);
     const entry = {
       id, res, agent, sess: s?.id || null, name: s?.name || base(p.cwd) || agent, tool: tool.name, type: c.type, label: c.label, detail: permDetail({ tool_input: tool.input }),
-      remember: suggestion ? ruleText(suggestion) : null, suggestion, at: now, until: long ? 0 : now + (hold || HOLD_MS), long, phone: forPhone, task: lh.task?.id || null,
+      remember: suggestion ? ruleText(suggestion) : null, suggestion, at: now, until: long ? 0 : now + holdDur, long, headless, phone: forPhone, task: lh.task?.id || run?.id || null,
       limit: Math.min(PHONE_HOLD_MS, limit), pushText: `${c.label}: ${oneLine(permDetail(p))}`,
     };
-    if (!long) entry.timer = setTimeout(() => keepForPhone(id, 'timeout'), hold || HOLD_MS);
+    if (!long) entry.timer = setTimeout(() => (headless ? giveBack(id, 'timeout') : keepForPhone(id, 'timeout')), holdDur);
     pending.set(id, entry);
     res.on('close', () => { if (pending.get(id) === entry) { noteBack(entry, 'hook'); pending.delete(id); clearTimeout(entry.timer); broadcast({ k: 'permDone', id }); } });
     if (s && s.status !== 'wait') { s.status = 'wait'; broadcast({ k: 'sess', s: pub(s) }); }
     broadcast({ k: 'perm', p: permPub(entry) });
     if (forPhone) { phonePush(entry, entry.pushText); watchBack(); }
-    else if (ours || (long && prefs.get('phoneApprove'))) pushOut({ title: tr('server.push.permTitle', { name: entry.name }), body: clip(`${c.label}: ${oneLine(entry.detail)}`, 180), tag: `perm-${id}`, url: '/', urgent: true });
-    const run = tasks.list().find(matchesRun), card = run && cards.get(run.id);
+    else if (ours || ((long || headless) && prefs.get('phoneApprove'))) pushOut({ title: tr('server.push.permTitle', { name: entry.name }), body: clip(`${c.label}: ${oneLine(entry.detail)}`, 180), tag: `perm-${id}`, url: '/', urgent: true });
+    const card = run && cards.get(run.id);
     if (card) {
       card.wait = clip(`${c.label}: ${oneLine(entry.detail)}`, 120);
       chat.setWork(card.id, { state: 'wait', ask: card.wait, perm: id, risky: !!dangerKey(entry), steps: card.steps, n: card.n });
@@ -230,12 +237,15 @@ export function createApprovals({
 
   async function onQuestion(p, res, long = false, limit = HOLD_MS) {
     const lh = longHold(p, long); if (lh.skip) { res.writeHead(200).end(''); return; }
-    const plan = long ? { ms: 0, by: null } : await holdNow(limit), hold = plan.ms, forPhone = plan.by === 'phone';
-    if (!p || !p.session_id || !ASK_TOOLS.has(p.tool_name) || (!hold && !long)) { res.writeHead(200).end(''); return; }
+    const run = p?.session_id ? tasks.list().find((t) => (t.from?.agent || 'claude') === 'claude' && (t.sid === p.session_id || t.from?.sid === p.session_id)) : null;
+    const headless = !!run && run.mode === 'print';
+    const plan = long || headless ? { ms: headless ? Math.min(TASK_HOLD_MS, limit) : 0, by: null } : await holdNow(limit), hold = plan.ms, forPhone = plan.by === 'phone';
+    if (!p || !p.session_id || !ASK_TOOLS.has(p.tool_name) || (!hold && !long && !headless)) { res.writeHead(200).end(''); return; }
     let s = bySid(p.session_id); if (!s) { await scanSessions(); s = bySid(p.session_id); }
     const i = p.tool_input || {}, id = crypto.randomUUID(), now = Date.now(), txt = (v, n) => clip(redact(oneLine(v)), n);
+    const holdDur = headless ? Math.min(TASK_HOLD_MS, limit) : hold;
     const entry = {
-      id, res, sess: s?.id || null, name: s?.name || base(p.cwd) || 'claude', tool: p.tool_name, input: i, at: now, until: long ? 0 : now + hold, long, phone: forPhone, task: lh.task?.id || null,
+      id, res, sess: s?.id || null, name: s?.name || base(p.cwd) || 'claude', tool: p.tool_name, input: i, at: now, until: long ? 0 : now + holdDur, long, headless, phone: forPhone, task: lh.task?.id || run?.id || null,
       limit: Math.min(PHONE_HOLD_MS, limit),
     };
     if (p.tool_name === 'AskUserQuestion') {
@@ -252,7 +262,7 @@ export function createApprovals({
       entry.plan = clip(redact(String(i.plan || '')), 20000); entry.detail = clip(oneLine(entry.plan), 200);
     }
     entry.pushText = entry.detail;
-    if (!long) entry.timer = setTimeout(() => keepForPhone(id, 'timeout'), hold);
+    if (!long) entry.timer = setTimeout(() => (headless ? giveBack(id, 'timeout') : keepForPhone(id, 'timeout')), holdDur);
     pending.set(id, entry);
     res.on('close', () => { if (pending.get(id) === entry) { noteBack(entry, 'hook'); pending.delete(id); clearTimeout(entry.timer); broadcast({ k: 'permDone', id }); } });
     if (s && s.status !== 'wait') { s.status = 'wait'; broadcast({ k: 'sess', s: pub(s) }); }

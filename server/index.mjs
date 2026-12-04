@@ -1133,18 +1133,18 @@ const server = http.createServer((req, res) => {
       if (url.pathname === '/api/presence') {
         const page = String(b.page || '').slice(0, 64);
         if (b.focused) { presence.delete(page); presence.set(page, { focused: true, at: Date.now() }); if (presence.size > 100) presence.delete(presence.keys().next().value); } else presence.delete(page);
-        if (!officeFocused() && !barHolds()) for (const [id, x] of [...pending]) if (!x.long && !x.phone) keepForPhone(id, 'blur');   // nobody is looking: give the prompt back (a background session's waits on, and one held for the phone)
+        if (!officeFocused() && !barHolds()) for (const [id, x] of [...pending]) if (!x.long && !x.phone && !x.headless) keepForPhone(id, 'blur');   // nobody is looking: give the prompt back (background/headless runs wait on)
         json(res, 200, { ok: true, pending: pending.size });
         return;
       }
       const p = pending.get(String(b.id || ''));
-      let CHOICES = { perm: ['allow', 'always', 'deny'], ask: ['answer', 'skip'], plan: ['approve', 'revise', 'skip'] }[p?.kind || 'perm'];
+      let CHOICES = { perm: ['allow', 'always', 'deny'], ask: p?.headless ? ['answer', 'deny'] : ['answer', 'skip'], plan: p?.headless ? ['approve', 'revise'] : ['approve', 'revise', 'skip'] }[p?.kind || 'perm'];
       if (p?.agent && p.agent !== 'claude' && (p.kind || 'perm') === 'perm') CHOICES = ['allow', 'deny'];
-      if (phone && p) CHOICES = (p.kind || 'perm') !== 'perm' ? CHOICES : dangerKey(p) ? ['deny', 'skip'] : ['allow', 'deny', 'skip'];
+      if (phone && p) CHOICES = (p.kind || 'perm') !== 'perm' ? CHOICES : dangerKey(p) ? (p.headless ? ['deny'] : ['deny', 'skip']) : (p.headless ? ['allow', 'deny'] : ['allow', 'deny', 'skip']);
       if (phone && p && !CHOICES.includes(b.choice)) { json(res, 403, { ok: false, message: tr('server.api.riskyOnMac') }); return; }
       if (!p) { const r = released.get(String(b.id || '')); json(res, 404, { ok: false, message: r ? tr('server.api.wentBack', { time: hhmmOf(r.at), why: tr(`server.api.why.${r.why}`) }) : tr('server.api.expired') }); return; }
       if (!CHOICES.includes(b.choice)) { json(res, 404, { ok: false, message: tr('server.api.expired') }); return; }
-      if (b.choice === 'skip') { giveBack(p.id, 'skip'); json(res, 200, { ok: true }); return; }   // Claude Code asks in the IDE as usual
+      if (b.choice === 'skip' || (p.headless && p.kind === 'ask' && b.choice === 'deny')) { giveBack(p.id, b.choice === 'deny' ? 'deny' : 'skip'); json(res, 200, { ok: true }); return; }   // IDE prompts hand back; headless ask deny cancels cleanly
       const out = p.kind === 'ask' ? askDecision(p, b) : p.kind === 'plan' ? planDecision(p, b.choice, b.note) : permDecision(p, b.choice);
       if (!out) { json(res, 400, { ok: false, message: tr('server.api.answerAll') }); return; }
       settlePerm(p.id, JSON.stringify(out));
@@ -1364,7 +1364,7 @@ const server = http.createServer((req, res) => {
     if (req.method !== 'POST') { json(res, 200, { ok: true, on: macApprove() }); return; }
     withJson(req, res, (b) => {
       prefs.set('macApprove', b?.on === false ? false : undefined);
-      if (b?.on === false && !officeFocused()) for (const [id, x] of [...pending]) if (!x.long && !x.phone) keepForPhone(id, 'macoff');   // (nobody else holds them now)
+      if (b?.on === false && !officeFocused()) for (const [id, x] of [...pending]) if (!x.long && !x.phone && !x.headless) keepForPhone(id, 'macoff');   // (nobody else holds them now)
       fsp.appendFile(ACTION_LOG, `${new Date().toISOString()} mac notification approve ${macApprove() ? 'on' : 'off'}\n`).catch(() => {});
       json(res, 200, { ok: true, on: macApprove() });
     });

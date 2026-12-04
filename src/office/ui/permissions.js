@@ -72,13 +72,14 @@ function permCard(p) {
   const bar = el('div', 'pc-bar'), fill = el('i'); bar.append(fill);
   if (p.kind === 'ask') {
     const { body, send } = askBody(card, p);
-    acts.append(send, btn('skip', tr('perm.answerInIde'), 'pc-skip'));
+    acts.append(send, p.headless ? btn('deny', tr('perm.deny'), 'pc-deny') : btn('skip', tr('perm.answerInIde'), 'pc-skip'));
     card.append(head, body, acts, bar);
   } else if (p.kind === 'plan') {
     const plan = el('div', 'pc-plan md'); plan.append(mdBlocks(p.plan || ''));
     const note = el('input', 'pq-other'); note.type = 'text'; note.maxLength = 1000; note.placeholder = tr('perm.planPlaceholder'); note.setAttribute('aria-label', tr('perm.planLabel'));
     card._payload = () => ({ note: note.value.trim() });
-    acts.append(btn('approve', tr('perm.approvePlan'), 'pc-allow'), btn('revise', tr('perm.revise'), 'pc-always'), btn('skip', tr('perm.viewInIde'), 'pc-skip'));
+    acts.append(btn('approve', tr('perm.approvePlan'), 'pc-allow'), btn('revise', tr('perm.revise'), 'pc-always'));
+    if (!p.headless) acts.append(btn('skip', tr('perm.viewInIde'), 'pc-skip'));
     card.append(head, plan, note, acts, bar);
   } else {
     // from a phone (when the Mac allows it): allow once or deny; never "always", and a risky command only deny
