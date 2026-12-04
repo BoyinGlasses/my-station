@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createPrefs } from '../server/prefs.mjs';
 import { serviceFor } from './service.mjs';
-import { openCodeCommand } from '../server/cli-command.mjs';
+import { openCodeCommand, createBinFinder } from '../server/cli-command.mjs';
 import { allEditorSettings } from '../server/editors.mjs';
 import { addOtel, collectorSnippet, managedEnvs, otelOwner, removeOtel } from '../server/otel-setup.mjs';
 import { dataDir } from '../server/data-dir.mjs';
@@ -17,7 +17,7 @@ import { buildVsix, installPanel, uninstallPanel, panelIn } from '../server/vsix
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HOME = os.homedir();
-const PORT = Number(process.env.OFFICE_PORT || 4310);
+const PORT = Number(process.env.STATION_PORT || process.env.OFFICE_PORT || 4310);
 // Words in the office's language (data/prefs.json, picked in Settings; OFFICE_LANG until then), same folder as the server's.
 // the server's data folder (OFFICE_DATA_DIR for a second copy; the background service and the hooks always use the default
 // one: data/ here, or ~/.my-office when npm installed the office: server/data-dir.mjs)
@@ -26,9 +26,13 @@ const { tr } = createPrefs(DATA_DIR);
 const minutesAgo = (ms) => tr('time.ago', { time: tr('time.min', { n: Math.max(0, Math.round((Date.now() - ms) / 60000)) }) });
 const args = process.argv.slice(2), cmd = args[0] && !args[0].startsWith('-') ? args[0] : 'start';
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] || true : null; };
+const ALL_AGENTS = ['claude', 'codex', 'opencode', 'antigravity'];
 const AGENT = opt('--agent') || 'claude';
-if (!['claude', 'codex', 'opencode', 'antigravity'].includes(AGENT)) throw new Error(`Unsupported agent: ${AGENT}`);
-const SETTINGS = path.resolve(String(opt('--settings') || (AGENT === 'opencode' ? path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, '.config'), 'opencode', 'plugins', 'my-office.js') : AGENT === 'antigravity' ? path.join(HOME, '.gemini', 'config', 'hooks.json') : AGENT === 'codex' ? path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'hooks.json') : path.join(process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude'), 'settings.json'))));
+if (!ALL_AGENTS.includes(AGENT)) throw new Error(`Unsupported agent: ${AGENT}`);
+const ALL = args.includes('--all');
+const defaultSettingsFor = (agent) => (agent === 'opencode' ? path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, '.config'), 'opencode', 'plugins', 'my-office.js') : agent === 'antigravity' ? path.join(HOME, '.gemini', 'config', 'hooks.json') : agent === 'codex' ? path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'hooks.json') : path.join(process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude'), 'settings.json'));
+const settingsFor = (agent) => path.resolve(String((!ALL && opt('--settings')) || defaultSettingsFor(agent)));
+const SETTINGS = settingsFor(AGENT);
 const EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest',
   'Notification', 'SubagentStart', 'SubagentStop', 'Stop', 'StopFailure', 'PreCompact'];
 // The hooks post each event to the office: curl where the shell has it (macOS, Linux), a small node script on Windows.
@@ -67,12 +71,12 @@ const LAN = args.includes('--lan');
 const service = () => serviceFor({ root: ROOT, server: path.join(ROOT, 'server', 'index.mjs'), log: path.join(dataDir(ROOT, {}), 'server.log'), host: LAN ? '0.0.0.0' : '127.0.0.1', port: PORT });
 const ok = (s) => console.log(`  ✓ ${s}`), warn = (s) => console.log(`  ⚠ ${s}`), bad = (s) => console.log(`  ✗ ${s}`);
 
-async function readSettings() { try { return JSON.parse(await fsp.readFile(SETTINGS, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return {}; throw new Error(tr('cli.readFailed', { file: SETTINGS, error: e.message })); } }
-async function writeSettings(cfg) {
-  await fsp.mkdir(path.dirname(SETTINGS), { recursive: true });
-  if (fs.existsSync(SETTINGS)) { const bak = `${SETTINGS}.backup-${new Date().toISOString().replace(/[:.]/g, '-')}`; await fsp.copyFile(SETTINGS, bak); console.log(`  ${tr('cli.backedUp', { file: bak })}`); }
-  const tmp = `${SETTINGS}.tmp-${process.pid}`;
-  await fsp.writeFile(tmp, JSON.stringify(cfg, null, 2) + '\n'); await fsp.rename(tmp, SETTINGS);
+async function readSettings(file = SETTINGS) { try { return JSON.parse(await fsp.readFile(file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return {}; throw new Error(tr('cli.readFailed', { file, error: e.message })); } }
+async function writeSettings(cfg, file = SETTINGS) {
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  if (fs.existsSync(file)) { const bak = `${file}.backup-${new Date().toISOString().replace(/[:.]/g, '-')}`; await fsp.copyFile(file, bak); console.log(`  ${tr('cli.backedUp', { file: bak })}`); }
+  const tmp = `${file}.tmp-${process.pid}`;
+  await fsp.writeFile(tmp, JSON.stringify(cfg, null, 2) + '\n'); await fsp.rename(tmp, file);
 }
 const SERVER = path.join(ROOT, 'server', 'index.mjs');
 // The page is a Next.js build: make it once (and after an update) before the server can show the office.
@@ -95,11 +99,35 @@ async function finishInstall() {
 }
 
 async function install() {
+  if (ALL) return installAll();
   if (AGENT === 'opencode') return installOpenCode();
   if (AGENT === 'codex') return installCodex();
   if (AGENT === 'antigravity') return installAntigravity();
+  return installClaude();
+}
+async function installAll() {
+  const finder = createBinFinder({ home: HOME, env: process.env });
+  const detected = [
+    ['claude', finder.findClaude()],
+    ['codex', finder.findCodex()],
+    ['opencode', finder.findOpenCode()],
+    ['antigravity', finder.findAntigravity()],
+  ];
+  let installedAny = 0;
+  for (const [agent, bin] of detected) {
+    if (!bin) { warn(`${agent}: CLI not detected — skipped.`); continue; }
+    if (agent === 'claude') await installClaude({ skipFinish: true, file: settingsFor('claude') });
+    else if (agent === 'codex') await installCodex({ skipFinish: true, file: settingsFor('codex') });
+    else if (agent === 'opencode') await installOpenCode({ skipFinish: true, file: settingsFor('opencode') });
+    else if (agent === 'antigravity') await installAntigravity({ skipFinish: true, file: settingsFor('antigravity') });
+    installedAny++;
+  }
+  if (installedAny) await finishInstall();
+  else warn('No supported agent CLI detected on this machine.');
+}
+async function installClaude({ skipFinish = false, file = SETTINGS } = {}) {
   console.log(tr('cli.install.title'));
-  const cfg = await readSettings(); cfg.hooks ||= {};
+  const cfg = await readSettings(file); cfg.hooks ||= {};
   let added = 0;
   for (const ev of EVENTS) {
     const list = (cfg.hooks[ev] ||= []);
@@ -125,12 +153,14 @@ async function install() {
   }
   // "What eats the plan": Claude Code's own telemetry, to this office only, unless you already send it somewhere
   let otel = { added: 0, theirs: null };
-  if (!args.includes('--no-otel')) otel = addOtel(cfg, PORT, { names: !args.includes('--no-otel-names'), shell: process.env, managed: managedEnvs(), file: SETTINGS });
-  if (added || otel.added) { await writeSettings(cfg); if (added) ok(tr('cli.install.added', { n: added, file: SETTINGS })); } else ok(tr('cli.install.already'));
-  if (otel.added) ok(tr('cli.install.otel', { file: SETTINGS }));
+  if (!args.includes('--no-otel')) otel = addOtel(cfg, PORT, { names: !args.includes('--no-otel-names'), shell: process.env, managed: managedEnvs(), file });
+  if (added || otel.added) { await writeSettings(cfg, file); if (added) ok(tr('cli.install.added', { n: added, file })); } else ok(tr('cli.install.already'));
+  if (otel.added) ok(tr('cli.install.otel', { file }));
   if (otel.theirs) { warn(tr('cli.install.otelTheirs', { where: otel.theirs.join('; ') })); console.log(`\n${collectorSnippet(PORT).replace(/^/gm, '    ')}\n`); }
-  await finishInstall();
-  console.log(`\n${tr('cli.install.next', { port: PORT })}`);
+  if (!skipFinish) {
+    await finishInstall();
+    console.log(`\n${tr('cli.install.next', { port: PORT })}`);
+  }
 }
 /* The Mac's menu bar icon (menubar/MyOfficeBar.swift): built here with the Swift compiler of Xcode's command line tools
    into an app of its own in the data folder (no Dock icon; it may talk to 127.0.0.1), signed for this Mac only, and
@@ -183,12 +213,39 @@ async function panel() {
   const done = await installPanel(vsix);
   for (const e of done) e.ok ? ok(tr('cli.install.panel', { app: e.app })) : warn(tr('cli.install.panelFailed', { app: e.app }));
 }
+async function uninstallShared() {
+  if (await service().uninstall()) ok(tr('cli.uninstall.service'));
+  if (unwrapEditors()) ok(tr('cli.uninstall.editors'));
+  for (const e of await uninstallPanel()) if (e.ok) ok(tr('cli.uninstall.panel', { app: e.app }));
+  if (fs.existsSync(MENUBAR_APP)) {
+    try { execFileSync('pkill', ['-f', MENUBAR_BIN], { stdio: 'ignore' }); } catch { /* not running */ }
+    fs.rmSync(path.dirname(MENUBAR_APP), { recursive: true, force: true }); ok(tr('cli.uninstall.menubar'));
+  }
+}
+async function hasOtherBridgeInstalled(exceptAgent) {
+  for (const a of ALL_AGENTS) {
+    if (a === exceptAgent) continue;
+    if (await isAgentBridgeInstalled(a, defaultSettingsFor(a))) return true;
+  }
+  return false;
+}
 async function uninstall() {
+  if (ALL) {
+    await uninstallClaude({ skipShared: true, file: settingsFor('claude') });
+    await uninstallCodex({ file: settingsFor('codex') });
+    await uninstallOpenCode({ file: settingsFor('opencode') });
+    await uninstallAntigravity({ file: settingsFor('antigravity') });
+    await uninstallShared();
+    return;
+  }
   if (AGENT === 'opencode') return uninstallOpenCode();
   if (AGENT === 'codex') return uninstallCodex();
   if (AGENT === 'antigravity') return uninstallAntigravity();
+  return uninstallClaude();
+}
+async function uninstallClaude({ skipShared = false, file = SETTINGS } = {}) {
   console.log(tr('cli.uninstall.title'));
-  const cfg = await readSettings(); let removed = 0;
+  const cfg = await readSettings(file); let removed = 0;
   for (const [ev, list] of Object.entries(cfg.hooks || {})) {
     const kept = list.map((e) => ({ ...e, hooks: (e.hooks || []).filter((h) => !ours(h)) })).filter((e) => e.hooks.length);
     removed += list.reduce((n, e) => n + (e.hooks || []).filter(ours).length, 0);
@@ -201,15 +258,9 @@ async function uninstall() {
   }
   const otel = removeOtel(cfg);   // (only the keys install added, still as it wrote them)
   if (otel.kept.length) warn(tr('cli.uninstall.otelKept', { keys: otel.kept.join(', ') }));
-  if (removed || otel.removed) { await writeSettings(cfg); ok(tr('cli.uninstall.removed', { n: removed + otel.removed, file: SETTINGS })); } else ok(tr('cli.uninstall.none'));
-  // The login service is machine-wide: only touch it when working on the real settings (not a --settings copy).
-  if (!opt('--settings') && (await service().uninstall())) ok(tr('cli.uninstall.service'));
-  if (!opt('--settings') && unwrapEditors()) ok(tr('cli.uninstall.editors'));
-  if (!opt('--settings')) for (const e of await uninstallPanel()) if (e.ok) ok(tr('cli.uninstall.panel', { app: e.app }));
-  if (!opt('--settings') && fs.existsSync(MENUBAR_APP)) {
-    try { execFileSync('pkill', ['-f', MENUBAR_BIN], { stdio: 'ignore' }); } catch { /* not running */ }
-    fs.rmSync(path.dirname(MENUBAR_APP), { recursive: true, force: true }); ok(tr('cli.uninstall.menubar'));
-  }
+  if (removed || otel.removed) { await writeSettings(cfg, file); ok(tr('cli.uninstall.removed', { n: removed + otel.removed, file })); } else ok(tr('cli.uninstall.none'));
+  // Only remove machine-wide service/VSIX/menubar when working on real settings and no other harness bridge remains.
+  if (!skipShared && !opt('--settings') && !(await hasOtherBridgeInstalled('claude'))) await uninstallShared();
 }
 const AGY_EVENTS = ['SessionStart', 'PreInvocation', 'PreToolUse', 'PostToolUse', 'Stop'];
 const agyCommand = (event) => `"${fwd(process.execPath)}" "${fwd(path.join(ROOT, 'hooks', 'send.mjs'))}" http://127.0.0.1:${PORT}/event --async --agent=antigravity --event=${event} --response-json`;
@@ -218,30 +269,31 @@ const agyOwned = (hook) => hook && Object.keys(hook).length === AGY_EVENTS.lengt
   const h = ev.includes('ToolUse') ? handlers?.[0]?.hooks?.[0] : handlers?.[0];
   return handlers?.length === 1 && (!ev.includes('ToolUse') || (handlers[0].matcher === '*' && handlers[0].hooks?.length === 1 && Object.keys(handlers[0]).length === 2)) && h?.type === 'command' && h.timeout === 3 && Object.keys(h).length === 3 && typeof h.command === 'string' && h.command.includes(fwd(path.join(ROOT, 'hooks', 'send.mjs'))) && h.command.endsWith(`--agent=antigravity --event=${ev} --response-json`);
 });
-async function installAntigravity() {
-  const cfg = await readSettings();
-  if (cfg['my-office'] && !agyOwned(cfg['my-office'])) throw new Error(`Refusing to overwrite existing my-office hook in ${SETTINGS}`);
+async function installAntigravity({ skipFinish = false, file = SETTINGS } = {}) {
+  const cfg = await readSettings(file);
+  if (cfg['my-office'] && !agyOwned(cfg['my-office'])) throw new Error(`Refusing to overwrite existing my-office hook in ${file}`);
   const hook = {};
   for (const ev of AGY_EVENTS) {
     const handler = { type: 'command', command: agyCommand(ev), timeout: 3 };
     hook[ev] = ev.includes('ToolUse') ? [{ matcher: '*', hooks: [handler] }] : [handler];
   }
-  if (JSON.stringify(cfg['my-office']) !== JSON.stringify(hook)) { cfg['my-office'] = hook; await writeSettings(cfg); }
-  console.log(`Antigravity: hooks installed in ${SETTINGS}.`);
-  await finishInstall();
+  if (JSON.stringify(cfg['my-office']) !== JSON.stringify(hook)) { cfg['my-office'] = hook; await writeSettings(cfg, file); }
+  console.log(`Antigravity: hooks installed in ${file}.`);
+  if (!skipFinish) await finishInstall();
 }
-async function uninstallAntigravity() {
-  const cfg = await readSettings();
-  if (agyOwned(cfg['my-office'])) { delete cfg['my-office']; await writeSettings(cfg); }
+async function uninstallAntigravity({ file = SETTINGS } = {}) {
+  const cfg = await readSettings(file);
+  if (agyOwned(cfg['my-office'])) { delete cfg['my-office']; await writeSettings(cfg, file); }
   console.log('Antigravity: office hooks removed if present.');
 }
 const OPEN_CODE_IMPORT = `import { createOfficePlugin, createOpenCode2Plugin } from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'hooks', 'opencode.mjs')).href)};\n`;
 const officePlugin = (text) => text.startsWith(OPEN_CODE_IMPORT) && /^export default (?:process\.env\.OFFICE_OPENCODE_V1 === '1' \? createOfficePlugin\(\d+\) : createOpenCode2Plugin\(\d+\)|create(?:Office|OpenCode2)Plugin\(\d+\));\n$/.test(text.slice(OPEN_CODE_IMPORT.length));
-async function installOpenCode() {
-  await fsp.mkdir(path.dirname(SETTINGS), { recursive: true });
+async function installOpenCode({ skipFinish = false, file = SETTINGS } = {}) {
+  await fsp.mkdir(path.dirname(file), { recursive: true });
   const bin = openCodeCommand();
-  let major = process.env.OFFICE_OPENCODE_V1 === '1' ? 1 : 2;
-  if (bin && process.env.OFFICE_OPENCODE_V1 !== '1') {
+  const forceV1 = (process.env.STATION_OPENCODE_V1 || process.env.OFFICE_OPENCODE_V1) === '1';
+  let major = forceV1 ? 1 : 2;
+  if (bin && !forceV1) {
     const version = execFileSync(bin.file, [...(bin.args || []), '--version'], { encoding: 'utf8', timeout: 5000, windowsHide: true });
     const match = /(?:^|\s)v?(\d+)\.\d+\.\d+/.exec(version);
     if (!match) throw new Error('Cannot identify the OpenCode version. Set OFFICE_OPENCODE_V1=1 for OpenCode 1.');
@@ -249,20 +301,20 @@ async function installOpenCode() {
   }
   const text = `${OPEN_CODE_IMPORT}export default ${major < 2 ? 'createOfficePlugin' : 'createOpenCode2Plugin'}(${PORT});\n`;
   try {
-    const old = await fsp.readFile(SETTINGS, 'utf8');
-    if (!officePlugin(old)) throw new Error(`Refusing to overwrite existing plugin: ${SETTINGS}`);
-    if (old === text) { console.log('OpenCode: plugin already installed.'); await finishInstall(); return; }
-    await fsp.copyFile(SETTINGS, `${SETTINGS}.backup-${new Date().toISOString().replace(/[:.]/g, '-')}`);
-    await fsp.writeFile(SETTINGS, text);
+    const old = await fsp.readFile(file, 'utf8');
+    if (!officePlugin(old)) throw new Error(`Refusing to overwrite existing plugin: ${file}`);
+    if (old === text) { console.log('OpenCode: plugin already installed.'); if (!skipFinish) await finishInstall(); return; }
+    await fsp.copyFile(file, `${file}.backup-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+    await fsp.writeFile(file, text);
   } catch (e) {
     if (e.code !== 'ENOENT') throw e;
-    await fsp.writeFile(SETTINGS, text, { flag: 'wx' });
+    await fsp.writeFile(file, text, { flag: 'wx' });
   }
-  console.log(`OpenCode: installed ${SETTINGS}. Restart OpenCode to load it.`);
-  await finishInstall();
+  console.log(`OpenCode: installed ${file}. Restart OpenCode to load it.`);
+  if (!skipFinish) await finishInstall();
 }
-async function uninstallOpenCode() {
-  try { if (officePlugin(await fsp.readFile(SETTINGS, 'utf8'))) await fsp.unlink(SETTINGS); }
+async function uninstallOpenCode({ file = SETTINGS } = {}) {
+  try { if (officePlugin(await fsp.readFile(file, 'utf8'))) await fsp.unlink(file); }
   catch (e) { if (e.code !== 'ENOENT') throw e; }
   console.log('OpenCode: office plugin removed if present.');
 }
@@ -271,8 +323,8 @@ const CODEX_EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreTool
 const CODEX_SEND = `${WIN ? 'node' : `"${fwd(process.execPath)}"`} "${fwd(path.join(ROOT, 'hooks', 'send.mjs'))}"`;
 const CODEX_CMD = `${CODEX_SEND} http://127.0.0.1:${PORT}/event --async --agent=codex`;
 const oursCodex = (h) => typeof h?.command === 'string' && h.command.includes(fwd(path.join(ROOT, 'hooks', 'send.mjs'))) && h.command.includes('--agent=codex');
-async function installCodex() {
-  const cfg = await readSettings(); cfg.hooks ||= {}; let added = 0;
+async function installCodex({ skipFinish = false, file = SETTINGS } = {}) {
+  const cfg = await readSettings(file); cfg.hooks ||= {}; let added = 0;
   const definitions = CODEX_EVENTS.map((ev) => ({ ev, command: CODEX_CMD, timeout: 3, route: '/event' }));
   if (!args.includes('--no-approve')) definitions.push({ ev: 'PermissionRequest', command: `${CODEX_SEND} http://127.0.0.1:${PORT}/hook/permission --agent=codex`, timeout: 55, route: '/hook/permission' });
   for (const { ev, command, timeout, route } of definitions) {
@@ -281,12 +333,12 @@ async function installCodex() {
     if (!owned.length) { list.push({ hooks: [{ type: 'command', command, timeout }] }); added++; }
     else for (const h of owned) if (h.command !== command) { h.command = command; added++; }
   }
-  if (added) await writeSettings(cfg);
-  console.log(`Codex: ${added ? `installed ${added} hooks in ${SETTINGS}` : 'hooks already installed'}. Codex may require trusting these hooks.`);
-  await finishInstall();
+  if (added) await writeSettings(cfg, file);
+  console.log(`Codex: ${added ? `installed ${added} hooks in ${file}` : 'hooks already installed'}. Codex may require trusting these hooks.`);
+  if (!skipFinish) await finishInstall();
 }
-async function uninstallCodex() {
-  const cfg = await readSettings(); let removed = 0;
+async function uninstallCodex({ file = SETTINGS } = {}) {
+  const cfg = await readSettings(file); let removed = 0;
   for (const [ev, list] of Object.entries(cfg.hooks || {})) {
     if (!Array.isArray(list)) continue;
     const kept = list.flatMap((e) => {
@@ -298,7 +350,7 @@ async function uninstallCodex() {
     });
     if (kept.length) cfg.hooks[ev] = kept; else delete cfg.hooks[ev];
   }
-  if (removed) await writeSettings(cfg);
+  if (removed) await writeSettings(cfg, file);
   console.log(`Codex: removed ${removed} hooks.`);
 }
 // the editors' Claude Code started through the office's account script (the plan card's "Use" / switching): taken out,
@@ -316,8 +368,26 @@ function unwrapEditors() {
   try { fs.writeFileSync(path.join(DATA_DIR, 'account-now'), '\n'); } catch { /* none */ }
   return n;
 }
+async function isAgentBridgeInstalled(agent, file = settingsFor(agent)) {
+  if (agent === 'opencode') {
+    try { return officePlugin(await fsp.readFile(file, 'utf8')); } catch { return false; }
+  }
+  const cfg = await readSettings(file).catch(() => ({}));
+  if (agent === 'claude') return EVENTS.every((ev) => (cfg.hooks?.[ev] || []).some((e) => (e.hooks || []).some((h) => ours(h) && h.command.includes('/event'))));
+  if (agent === 'antigravity') return !!(agyOwned(cfg['my-station']) || agyOwned(cfg['my-office']));
+  if (agent === 'codex') return CODEX_EVENTS.every((ev) => (cfg.hooks?.[ev] || []).some((e) => e.hooks?.some(oursCodex)));
+  return false;
+}
 async function doctor() {
-  if (AGENT !== 'claude') return doctorAgent();
+  if (ALL) {
+    await doctorClaude();
+    for (const a of ['codex', 'opencode', 'antigravity']) { console.log(''); await doctorAgent(a, settingsFor(a)); }
+    return;
+  }
+  if (AGENT !== 'claude') return doctorAgent(AGENT, SETTINGS);
+  return doctorClaude();
+}
+async function doctorClaude() {
   console.log(`${tr('cli.doctor.title')}\n`);
   const major = Number(process.versions.node.split('.')[0]);
   major >= 20 ? ok(`Node ${process.versions.node}`) : bad(tr('cli.doctor.nodeOld', { version: process.versions.node }));
@@ -362,25 +432,26 @@ async function doctor() {
   else if (st === 'stopped') warn(tr('cli.doctor.serviceDown', { restart: svc.restart }));
   else warn(tr('cli.doctor.noService'));
 }
-async function doctorAgent() {
-  console.log(`My Office · ${AGENT}\n`);
-  let info;
-  try { info = await (await fetch(`http://127.0.0.1:${PORT}/api/doctor`, { signal: AbortSignal.timeout(3000) })).json(); }
-  catch { bad(`Office is not reachable on port ${PORT}.`); process.exitCode = 1; return; }
-  const agent = info.agents?.find((a) => a.id === AGENT);
-  if (!agent) { bad(`${AGENT}: CLI not detected. Check PATH or OFFICE_${AGENT.toUpperCase()}_BIN.`); process.exitCode = 1; }
-  else ok(`${agent.name}: CLI detected; ${agent.sessions} observed sessions.`);
-  let installed = false;
-  if (AGENT === 'opencode') {
-    try { installed = officePlugin(await fsp.readFile(SETTINGS, 'utf8')); } catch { /* not installed */ }
-  } else {
-    const cfg = await readSettings().catch(() => ({}));
-    if (AGENT === 'antigravity') installed = agyOwned(cfg['my-office']);
-    if (AGENT === 'codex') installed = CODEX_EVENTS.every((ev) => (cfg.hooks?.[ev] || []).some((e) => e.hooks?.some(oursCodex)));
+async function doctorAgent(targetAgent = AGENT, file = SETTINGS) {
+  const AGENT_LABEL = { codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity', claude: 'Claude Code' };
+  const label = AGENT_LABEL[targetAgent] || targetAgent;
+  console.log(`${tr('cli.doctor.title')} · ${label}\n`);
+  const finder = createBinFinder({ home: HOME, env: process.env });
+  const localBin = targetAgent === 'codex' ? finder.findCodex() : targetAgent === 'opencode' ? finder.findOpenCode() : targetAgent === 'antigravity' ? finder.findAntigravity() : finder.findClaude();
+  let info = null;
+  try {
+    const r = await fetch(`http://127.0.0.1:${PORT}/api/doctor`, { signal: AbortSignal.timeout(2000) });
+    if (r.ok) { info = await r.json(); ok(tr('cli.doctor.serverUp', { port: PORT, time: tr('time.min', { n: Math.round(info.uptime / 60) }) })); }
+  } catch { warn(tr('cli.doctor.serverDown', { port: PORT })); }
+  const agent = info?.agents?.find((a) => a.id === targetAgent);
+  const detected = !!(agent || localBin);
+  if (!detected) { bad(`${label}: CLI not detected. Check PATH or STATION_${targetAgent.toUpperCase()}_BIN.`); process.exitCode = 1; }
+  else ok(`${label}: CLI detected${localBin ? ` (${localBin.file})` : ''}${agent ? `; ${agent.sessions} observed sessions` : ''}.`);
+  const installed = await isAgentBridgeInstalled(targetAgent, file);
+  installed ? ok(`Activity bridge found in ${file}.`) : warn(`Activity bridge missing: my-station install --agent ${targetAgent}`);
+  if (info) {
+    agent?.lastEventAt ? ok(`Last activity: ${minutesAgo(agent.lastEventAt)}.`) : warn('No activity observed for this agent since server started.');
   }
-  installed ? ok(`Activity bridge found in ${SETTINGS}.`) : warn(`Activity bridge missing: node bin/cli.mjs install --agent ${AGENT}`);
-  agent?.lastEventAt ? ok(`Last activity: ${minutesAgo(agent.lastEventAt)}.`) : warn('No activity observed for this agent since Office started.');
-  console.log('Office-owned runs use the CLI directly. Model/provider access still depends on its own configuration.');
 }
 async function pin() {
   const file = path.join(DATA_DIR, 'pin');
@@ -396,6 +467,7 @@ async function pin() {
 }
 function start() {
   if (LAN) process.env.OFFICE_HOST = '0.0.0.0';
+  else if (process.env.STATION_HOST && !process.env.OFFICE_HOST) process.env.OFFICE_HOST = process.env.STATION_HOST;
   ensureBuild();
   process.env.NODE_ENV ||= 'production';
   return import(SERVER);
