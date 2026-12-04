@@ -1,6 +1,6 @@
-// My Office in the editor's side bar: the office's small panel (http://127.0.0.1:4310/panel) in a webview, so the
-// sessions, what waits for your approval and the plans' limits are where you work. While the office isn't running it
-// says so, and looks again every 10 seconds. Installed by `my-office install` (server/vsix.mjs packs this folder).
+// My Station in the editor's side bar: the station's small panel (http://127.0.0.1:4310/panel) in a webview, so the
+// sessions, what waits for your approval and the plans' limits are where you work. While My Station isn't running it
+// says so, and looks again every 10 seconds. Installed by `my-station install` (server/vsix.mjs packs this folder).
 const vscode = require('vscode');
 const http = require('http');
 
@@ -23,8 +23,8 @@ function activate(context) {
         if (want === shown) return;
         shown = want;
         view.webview.html = want === 'down'
-          ? page(`<p>${vscode.env.language.startsWith('vi') ? 'Văn phòng chưa chạy. Bật bằng lệnh' : "My Office isn't running. Start it with"} <code>my-office start</code>.</p>`, port)
-          : page(`<iframe src="http://127.0.0.1:${port}/panel?embed=ide" title="My Office"></iframe>`, port);
+          ? page(`<p>${vscode.env.language.startsWith('vi') ? 'My Station chưa chạy. Bật bằng lệnh' : "My Station isn't running. Start it with"} <code>my-station start</code>.</p>`, port)
+          : page(`<iframe src="http://127.0.0.1:${port}/panel?embed=ide" title="My Station"></iframe>`, port);
       };
       show();
       const poll = () => { if (view.visible) show(); };
