@@ -34,7 +34,7 @@ async function fetchOauthUsage(accessToken) {
 
 export function createClaudeAccounts({
   root, dataDir, port, home, claudeDir, prefs, osAdapter, findClaude,
-  sysSnapshot, sysAction, sessions, pending, chat, pub, broadcast, watching, actionLog, tr,
+  sysSnapshot, sysAction, sessions, pending, chat, pub, broadcast, watching, actionLog, tr, isOffline = () => false,
 }) {
   const userHome = home || os.homedir();
   const tilde = (p) => (!p ? '' : p === userHome ? '~' : p.startsWith(userHome + path.sep) ? '~' + p.slice(userHome.length) : p);
@@ -139,6 +139,7 @@ export function createClaudeAccounts({
   const dead = (login) => !!login?.expiresAt && login.expiresAt < Date.now();
   const renewing = new Map();
   function refreshLogin(dir) {
+    if (isOffline()) return Promise.resolve(false);
     if (renewing.has(dir)) return renewing.get(dir);
     const bin = findClaude();
     if (!bin) return Promise.resolve(false);
@@ -163,7 +164,7 @@ export function createClaudeAccounts({
   }
 
   function fetchPlanUsage(force = false) {
-    if ((process.env.STATION_USAGE ?? process.env.OFFICE_USAGE) === '0') return Promise.resolve();
+    if (isOffline() || (process.env.STATION_USAGE ?? process.env.OFFICE_USAGE) === '0') return Promise.resolve();
     if (Date.now() < usageWait || (!force && planLimits?.source === 'api' && Date.now() - planLimits.at < 110_000)) return Promise.resolve();
     return (planBusy ??= (async () => {
       const login = await osAdapter.claudeLogin();
@@ -190,7 +191,7 @@ export function createClaudeAccounts({
   }
 
   function fetchOtherUsage(dir, force = false) {
-    if ((process.env.STATION_USAGE ?? process.env.OFFICE_USAGE) === '0') return Promise.resolve();
+    if (isOffline() || (process.env.STATION_USAGE ?? process.env.OFFICE_USAGE) === '0') return Promise.resolve();
     const o = others.get(dir) || {}; others.set(dir, o);
     if ((!force && o.at && Date.now() - o.at < 290_000) || otherBusy.has(dir)) return Promise.resolve();
     const job = (async () => {
@@ -538,12 +539,12 @@ export function createClaudeAccounts({
   }
 
   let accountMtime = 0, usageSoon = 0;
-  const usageAfterTurn = () => { clearTimeout(usageSoon); usageSoon = setTimeout(fetchPlanUsage, 15_000); };
+  const usageAfterTurn = () => { if (isOffline()) return; clearTimeout(usageSoon); usageSoon = setTimeout(fetchPlanUsage, 15_000); };
 
   // Background maintenance timers
   scanAccounts();
   if (switching() || pinned().length) setSwitch();
-  setInterval(() => { if (watching()) { fetchPlanUsage(); for (const d of otherDirs) setTimeout(() => fetchOtherUsage(d), Math.random() * 40e3).unref(); } }, 120_000).unref();
+  setInterval(() => { if (!isOffline() && watching()) { fetchPlanUsage(); for (const d of otherDirs) setTimeout(() => fetchOtherUsage(d), Math.random() * 40e3).unref(); } }, 120_000).unref();
   setInterval(() => { try { for (const f of fs.readdirSync(CLOSING_DIR)) { const p = path.join(CLOSING_DIR, f); if (Date.now() - fs.statSync(p).mtimeMs > 10 * 60e3) fs.rmSync(p, { force: true }); } } catch { /* none */ } }, 10 * 60e3).unref();
   setInterval(scanAccounts, 60_000).unref();
   setInterval(repick, 60_000).unref();
