@@ -67,8 +67,9 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: 1
       - run: npx playwright install --with-deps chromium
-      # the smoke tests only, for a quick answer: every test runs in e2e-full.yml, split across runners
+      # smoke suite + multi-agent + no-WebGL regression checks; full suite runs in e2e-full.yml
       - run: npm run test:e2e:smoke
+      - run: npx playwright test tests/e2e/multi-agent.spec.ts tests/e2e/no-webgl.spec.ts
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
