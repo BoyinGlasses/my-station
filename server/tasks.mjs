@@ -133,12 +133,12 @@ export function createTasks({ dataDir, claude, codex = () => null, opencode = ()
     if (!probe?.ok) { fall('old'); return; }
     if (t.stopped) { end(t); return; }
     let keeps = false;
-    if (t.from?.sid) {
+    if (t.from?.sid && !t.from.fork) {
       const row = (await bg.list(t.bin, t.env).catch(() => [])).find((r) => r.sessionId === t.from.sid);
       // (resting: stopped first, or a second one would be a copy; at work, someone on the Mac: never stopped, a copy it is)
       if (row?.id) { keeps = true; if (row.pid && row.state !== 'working' && row.status !== 'busy') await bg.stop(t.bin, row.id, t.env).catch(() => false); }
     }
-    const args = ['--bg', ...(t.model ? ['--model', t.model] : []), ...(t.files?.length ? ['--add-dir', imgDir] : []), ...(t.from?.sid ? ['--resume', t.from.sid] : []),
+    const args = ['--bg', ...(t.model ? ['--model', t.model] : []), ...(t.files?.length ? ['--add-dir', imgDir] : []), ...(t.from?.sid ? ['--resume', t.from.sid, ...(t.from.fork ? ['--fork-session'] : [])] : []),
       ...(keeps ? [] : ['--settings', bg.settings(), ...(t.system ? ['--append-system-prompt', t.system] : [])]), '--', t.prompt];   // (--: words that start with "-" stay words)
     const r = await bg.run(t.bin, args, { cwd: t.dir, env: t.env, timeout: 150_000 });   // (a first start of its service may take a while)
     const got = r.code === 0 && parseBackgrounded(r.out);
