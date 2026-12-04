@@ -38,6 +38,17 @@ test('leaves alone commands that only mention a test', () => {
   assert.equal(testRunner(''), null);
 });
 
+test('testRunner stays linear (<100ms) on pathological repeated PowerShell flags', () => {
+  const cases = [
+    `powershell ${'-ep -ep '.repeat(60)}foo`,
+    `powershell.exe ${'-NoProfile -ExecutionPolicy Bypass '.repeat(60)}foo`,
+    `cmd.exe ${'/d /s '.repeat(60)}foo`,
+  ];
+  const t0 = performance.now();
+  for (const cmd of cases) assert.equal(testRunner(cmd), null);
+  assert.ok(performance.now() - t0 < 100, 'repeated shell wrapper flags must not backtrack exponentially');
+});
+
 test('reads how many tests passed and failed from the summary a runner prints', () => {
   assert.deepEqual(testCounts('ℹ tests 31\nℹ suites 0\nℹ pass 30\nℹ fail 1\nℹ cancelled 0'), { pass: 30, fail: 1 });
   assert.deepEqual(testCounts('# tests 12\n# pass 12\n# fail 0'), { pass: 12, fail: 0 });
