@@ -33,7 +33,10 @@ export function createApprovals({
   const pushOut = (msg) => { if (!prefs.get('offlineMode') && push.count() && !officeFocused()) push.notify(msg).catch(() => {}); };
 
   const barWatch = createBarWatch({
-    idle: () => (process.env.OFFICE_IDLE_SEC !== undefined ? Number(process.env.OFFICE_IDLE_SEC) : process.platform === 'darwin' ? idleSeconds() : Infinity),
+    idle: () => {
+      const v = process.env.STATION_IDLE_SEC ?? process.env.OFFICE_IDLE_SEC;
+      return v !== undefined ? Number(v) : process.platform === 'darwin' ? idleSeconds() : Infinity;
+    },
   });
   const macApprove = () => prefs.get('macApprove') !== false;
   const phoneCanAnswer = () => !!prefs.get('phoneApprove') && push.count() > 0;
