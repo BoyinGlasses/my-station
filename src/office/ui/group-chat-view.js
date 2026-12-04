@@ -40,7 +40,7 @@ let steerTo = null;   // a run at work you cut in on (its card's 💬): { task, 
 const RUN_MS = 3 * 60e3, GAP_MS = 20 * 60e3;   // one run of bubbles: the same person within 3 minutes; a time line after 20 quiet minutes
 const seeVotes = new Set();   // polls whose voters are listed
 const p2 = (n) => String(n).padStart(2, '0');
-const answerTags = { claude: null, codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity', zcode: 'ZCode' };
+const answerTags = { claude: null, codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity' };
 const agentAnswer = (tag) => Object.hasOwn(answerTags, tag);
 const fmtTime = (ts) => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
 // the time lines: "14:32 Hôm nay", "Hôm qua", within the week "Thứ Hai 27/10/2026", else "27/09/2026"
@@ -413,11 +413,9 @@ function drawTarget() {
     const x = el('button', 'zc-ib zc-to-x'); x.type = 'button'; x.title = tr('chat.to.clear'); x.append(icon('x')); x.addEventListener('click', () => setTarget(null));
     toEl.append(el('small', 'zc-to-sub', tr(target.dir ? (target.fresh ? 'chat.to.subNew' : 'chat.to.subMine') : 'chat.to.sub', { folder: target.folder })), x);
     if (target.id) { const c = el('small', 'zc-to-cache'); toEl.insertBefore(c, x); drawToCache(); }   // (its prompt cache: answer while it is warm)
-    if ((target.agent || sessions.get(target.id)?.agent) !== 'zcode') {
-      const model = el('input', 'zc-model'); model.type = 'text'; model.maxLength = 200; model.placeholder = tr('chat.task.model'); model.setAttribute('aria-label', tr('chat.task.model')); model.value = target.model || '';
-      model.addEventListener('input', () => { target.model = model.value; });
-      const choices = modelChoices(model); toEl.append(choices.element, model); choices.load(target);
-    }
+    const model = el('input', 'zc-model'); model.type = 'text'; model.maxLength = 200; model.placeholder = tr('chat.task.model'); model.setAttribute('aria-label', tr('chat.task.model')); model.value = target.model || '';
+    model.addEventListener('input', () => { target.model = model.value; });
+    const choices = modelChoices(model); toEl.append(choices.element, model); choices.load(target);
   }
   const narrow = matchMedia('(max-width: 640px)').matches;   // (a phone: the short one; whom it goes to is on the "To" chip just above)
   input.placeholder = target ? tr(narrow ? 'chat.to.placeholderShort' : 'chat.to.placeholder', { name: target.name }) : tr(narrow ? 'chat.placeholder' : 'chat.placeholderPc', { group: tr('chat.group') });

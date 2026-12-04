@@ -10,7 +10,7 @@ test('@smoke project work chooser sends the selected agent to the task API', asy
       return;
     }
     await route.fulfill({ json: { ok: true, allowed: true, running: [], sessions: [], projects: [{ dir: '/project', name: 'project' }], agents: [
-      { id: 'claude', name: 'Claude Code' }, { id: 'codex', name: 'Codex' }, { id: 'opencode', name: 'OpenCode' }, { id: 'antigravity', name: 'Antigravity' }, { id: 'zcode', name: 'ZCode' },
+      { id: 'claude', name: 'Claude Code' }, { id: 'codex', name: 'Codex' }, { id: 'opencode', name: 'OpenCode' }, { id: 'antigravity', name: 'Antigravity' },
     ] } });
   });
   await page.addInitScript(() => { localStorage.setItem('office-tips', 'seen'); localStorage.setItem('office-lite', 'on'); });
@@ -26,19 +26,12 @@ test('@smoke project work chooser sends the selected agent to the task API', asy
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]).toMatchObject({ dir: '/project', agent: 'opencode', model: 'custom/my-model', text: 'inspect the project', fresh: true });
   await chat.locator('.zc-to-chip').click();
-  await chat.locator('.zc-to-o', { hasText: 'project · ZCode' }).click();
-  await expect(chat.locator('.zc-to .zc-model')).toHaveCount(0);
-  await chat.locator('.zc-in').fill('review the project');
-  await chat.locator('.zc-in').press('Enter');
-  await expect.poll(() => sent.length).toBe(2);
-  expect(sent[1]).toMatchObject({ dir: '/project', agent: 'zcode', text: 'review the project', fresh: true });
-  await chat.locator('.zc-to-chip').click();
   await chat.locator('.zc-to-o', { hasText: 'project · Codex' }).click();
   await chat.locator('.zc-to .zc-model-list').selectOption('custom/my-model');
   await chat.locator('.zc-in').fill('check the project');
   await chat.locator('.zc-in').press('Enter');
-  await expect.poll(() => sent.length).toBe(3);
-  expect(sent[2]).toMatchObject({ agent: 'codex', model: 'custom/my-model', text: 'check the project' });
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).toMatchObject({ agent: 'codex', model: 'custom/my-model', text: 'check the project' });
   for (const [agent, name] of [['antigravity', 'Antigravity'], ['claude', 'Claude Code']]) {
     await chat.locator('.zc-to-chip').click();
     await chat.locator('.zc-to-o', { hasText: 'project · ' + name }).click();

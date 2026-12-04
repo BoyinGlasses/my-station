@@ -90,11 +90,11 @@ export async function openTaskSheet(host, { to = null, text = '' } = {}) {
   cam.addEventListener('click', () => file.click());
   const tools = el('div', 'zc-task-tools'); tools.append(mic, cam, file);
   const go = el('button', 'zc-task-go', tr('chat.task.send')); go.type = 'button';
-  const sync = () => { go.disabled = !pick || !field.value.trim(); model.hidden = (pick?.agent || r.sessions.find((s) => s.sid === pick?.sid)?.agent) === 'zcode'; choices.load(model.hidden ? null : pick); };
+  const sync = () => { go.disabled = !pick || !field.value.trim(); choices.load(pick); };
   field.addEventListener('input', sync);
   go.addEventListener('click', async () => {
     stopMic?.(); stopMic = null; go.disabled = true; go.textContent = tr('chat.task.sending');
-    const res = await fetch(`/api/tasks${q()}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...pick, text: field.value, model: model.hidden ? '' : model.value.trim(), images: photos, fresh: !!pick.dir }) }).then((x) => x.json()).catch(() => null);
+    const res = await fetch(`/api/tasks${q()}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...pick, text: field.value, model: model.value.trim(), images: photos, fresh: !!pick.dir }) }).then((x) => x.json()).catch(() => null);
     if (res?.ok) { toast(tr('chat.task.started'), 5000); sheet.remove(); sheet = null; return; }
     toast(res?.message || tr('drawer.unreachable'), 6000); go.textContent = tr('chat.task.send'); sync();
   });
