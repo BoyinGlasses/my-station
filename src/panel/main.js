@@ -59,7 +59,7 @@ function permCard(p) {
   card.append(head); card.dataset.id = p.id;
   if (p.kind === 'perm' || !p.kind) {
     if (p.detail) card.append(el('code', 'pn-detail', clip(p.detail, 400)));
-    const risky = dangerKey(p);
+    const risky = p.risky || dangerKey(p);
     if (risky) card.append(el('small', 'pn-warn', tr('perm.dangerNote', { reason: tr(`perm.danger.${risky}`) })));
     const acts = el('div', 'pn-acts'), yes = el('button', 'pn-btn pn-btn--ok', armed.has(p.id) ? tr('perm.allowAgain') : tr('perm.allow')), no = el('button', 'pn-btn pn-btn--no', tr('perm.deny'));
     yes.type = no.type = 'button';
