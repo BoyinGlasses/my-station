@@ -268,15 +268,14 @@ const AGY_EVENTS = ['SessionStart', 'PreInvocation', 'PostToolUse', 'Stop'];
 const AGY_LEGACY_EVENTS = ['SessionStart', 'PreInvocation', 'PreToolUse', 'PostToolUse', 'Stop'];
 const AGY_SEND = `${WIN ? 'node' : `"${fwd(process.execPath)}"`} "${fwd(path.join(ROOT, 'hooks', 'send.mjs'))}"`;
 const agyCommand = (event) => `${AGY_SEND} http://127.0.0.1:${PORT}/event --fast --agent=antigravity --event=${event} --response-json`;
-const normCase = (s) => (WIN ? String(s || '').toLowerCase() : String(s || ''));
-const agySendNeedle = normCase(fwd(path.join(ROOT, 'hooks', 'send.mjs')));
+const AGY_SEND_MARKER = /(?:^|["'/\s])hooks\/send\.mjs(?:["'\s]|$)/i;
 const agyMatchesShape = (hook, events) => !!hook && Object.keys(hook).length === events.length && events.every((ev) => {
   const handlers = hook?.[ev];
   const h = ev.includes('ToolUse') ? handlers?.[0]?.hooks?.[0] : handlers?.[0];
   return handlers?.length === 1 && (!ev.includes('ToolUse') || (handlers[0].matcher === '*' && handlers[0].hooks?.length === 1 && Object.keys(handlers[0]).length === 2))
     && h?.type === 'command' && h.timeout === 3 && Object.keys(h).length === 3
     && typeof h.command === 'string'
-    && normCase(h.command).includes(agySendNeedle)
+    && AGY_SEND_MARKER.test(fwd(h.command))
     && h.command.endsWith(`--agent=antigravity --event=${ev} --response-json`);
 });
 const agyOwned = (hook) => agyMatchesShape(hook, AGY_EVENTS) || agyMatchesShape(hook, AGY_LEGACY_EVENTS);
