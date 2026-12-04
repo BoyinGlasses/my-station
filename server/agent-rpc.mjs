@@ -242,7 +242,7 @@ export function runAgent(t, { onEvent, onStep, onPermission, onDone }) {
         if (result.stopReason === 'cancelled') t.stopped = true;
         else if (!['end_turn', 'max_tokens', 'max_turn_requests', 'refusal'].includes(result.stopReason)) throw new Error(`Agent stopped: ${result.stopReason || 'unknown'}`);
       }
-    } catch (e) { if (!t.stopped) t.error = String(e.message || e).slice(0, 1000); }
+    } catch (e) { if (!t.stopped && !t.error) t.error = String(e.message || e).slice(0, 1000); }
     finally {
       done = true;
       clearTimeout(runGuard);
