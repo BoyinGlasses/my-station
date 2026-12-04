@@ -1,4 +1,4 @@
-# Contributing to My Office
+# Contributing to My Station
 
 Thanks for helping! This guide gets you from a fresh clone to a pull request.
 
@@ -25,7 +25,7 @@ To see your real sessions, connect Claude Code once: `node bin/cli.mjs install` 
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Server + Next.js dev mode (Turbopack, hot reload). Port `OFFICE_PORT` (default 4310). |
+| `npm run dev` | Server + Next.js dev mode (Turbopack, hot reload). Port `STATION_PORT` / `OFFICE_PORT` (default 4310). |
 | `npm run build` | Production build of the page. |
 | `npm start` | Production server (run `npm run build` first). |
 | `npm run lint` | ESLint. |
@@ -53,10 +53,10 @@ Quick pointers:
    the console). Static meshes merge automatically; moving ones need `userData.noMerge`.
 2. Match the code around you: short functions, a comment that says *why* above anything surprising, the same naming.
 3. Never write UI text into the code: add a key to `src/i18n/locales/en/<area>.js` and use `tr('area.key')` (engine,
-   server) or `t('area.key')` (components). English is the reference; add the Vietnamese in `locales/vi/` too if you
-   can, otherwise it falls back to English. See [Languages](#languages).
-4. Never send anything off the machine without the user turning it on (the weather and translation calls are opt-in or
-   can be switched off with `OFFICE_TRANSLATE=0`). Secrets shown in the UI go through `redact()`.
+   server) or `t('area.key')` (components). English is the reference; add Vietnamese (`locales/vi/`) and Thai
+   (`locales/th/`) translations too so all shipped locales stay complete. See [Languages](#languages).
+4. Never send anything off the machine without the user turning it on (the weather and translation calls are opt-in and
+   translation can also be disabled with `STATION_TRANSLATE=0` / `OFFICE_TRANSLATE=0`). Secrets shown in the UI go through `redact()`.
 5. Add or update a test when you change behaviour: unit tests in `tests/unit/`, browser tests in `tests/e2e/`.
 6. Run `npm run lint && npm run typecheck && npm test` before pushing.
 
