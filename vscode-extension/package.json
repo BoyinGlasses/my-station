@@ -1,7 +1,7 @@
 {
   "name": "my-office-panel",
-  "displayName": "My Office",
-  "description": "My Office in the side bar: your coding agent sessions, what waits for your approval, and your plans' limits.",
+  "displayName": "My Station",
+  "description": "My Station in the side bar: your coding agent sessions, what waits for your approval, and your plans' limits.",
   "version": "0.6.0",
   "publisher": "my-office",
   "license": "MIT",
@@ -11,12 +11,12 @@
   "activationEvents": ["onView:myOffice.panel"],
   "main": "./extension.js",
   "contributes": {
-    "viewsContainers": { "activitybar": [{ "id": "myOffice", "title": "My Office", "icon": "media/icon.svg" }] },
-    "views": { "myOffice": [{ "type": "webview", "id": "myOffice.panel", "name": "My Office" }] },
+    "viewsContainers": { "activitybar": [{ "id": "myOffice", "title": "My Station", "icon": "media/icon.svg" }] },
+    "views": { "myOffice": [{ "type": "webview", "id": "myOffice.panel", "name": "My Station" }] },
     "configuration": {
-      "title": "My Office",
+      "title": "My Station",
       "properties": {
-        "myOffice.port": { "type": "number", "default": 4310, "description": "The port My Office runs on (OFFICE_PORT)." }
+        "myOffice.port": { "type": "number", "default": 4310, "description": "The port My Station runs on (STATION_PORT / OFFICE_PORT)." }
       }
     }
   }
