@@ -37,9 +37,10 @@ export function createApprovals({
   });
   const macApprove = () => prefs.get('macApprove') !== false;
   const phoneCanAnswer = () => !!prefs.get('phoneApprove') && push.count() > 0;
+  const nonDarwinAway = () => process.platform !== 'darwin' && process.env.OFFICE_IDLE_SEC === undefined && process.env.STATION_IDLE_SEC === undefined;
   const planNow = (idleSec, limit = HOLD_MS) => holdPlan({
     focused: officeFocused(), barAlive: barWatch.alive(), idleSec, pref: macApprove(), normalMs: HOLD_MS,
-    phone: phoneCanAnswer(), phoneMs: Math.min(PHONE_HOLD_MS, limit),
+    phone: phoneCanAnswer(), phoneMs: Math.min(PHONE_HOLD_MS, limit), nonDarwin: nonDarwinAway(),
   });
   const holdNow = async (limit) => planNow(await barWatch.fresh(), limit);
   const barHolds = () => !officeFocused() && planNow(barWatch.idleSec()).by === 'bar';
@@ -89,7 +90,7 @@ export function createApprovals({
     if (!p.phone && phoneCanAnswer() && left > 15_000) {
       const idle = await barWatch.fresh(4000);
       if (!pending.has(id)) return;
-      if (Number.isFinite(idle) && idle >= BACK_SEC) {
+      if ((Number.isFinite(idle) && idle >= BACK_SEC) || (nonDarwinAway() && !officeFocused())) {
         clearTimeout(p.timer); p.phone = true; p.until = p.at + p.limit;
         p.timer = setTimeout(() => giveBack(id, 'timeout'), p.until - Date.now());
         broadcast({ k: 'perm', p: permPub(p) });

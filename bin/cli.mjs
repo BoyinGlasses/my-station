@@ -325,13 +325,19 @@ const CODEX_CMD = `${CODEX_SEND} http://127.0.0.1:${PORT}/event --async --agent=
 const oursCodex = (h) => typeof h?.command === 'string' && h.command.includes(fwd(path.join(ROOT, 'hooks', 'send.mjs'))) && h.command.includes('--agent=codex');
 async function installCodex({ skipFinish = false, file = SETTINGS } = {}) {
   const cfg = await readSettings(file); cfg.hooks ||= {}; let added = 0;
-  const definitions = CODEX_EVENTS.map((ev) => ({ ev, command: CODEX_CMD, timeout: 3, route: '/event' }));
-  if (!args.includes('--no-approve')) definitions.push({ ev: 'PermissionRequest', command: `${CODEX_SEND} http://127.0.0.1:${PORT}/hook/permission --agent=codex`, timeout: 55, route: '/hook/permission' });
-  for (const { ev, command, timeout, route } of definitions) {
+  const definitions = CODEX_EVENTS.map((ev) => ({ ev, command: CODEX_CMD, timeout: 3, route: '/event', async: true }));
+  if (!args.includes('--no-approve')) definitions.push({ ev: 'PermissionRequest', command: `${CODEX_SEND} http://127.0.0.1:${PORT}/hook/permission --wait ${WAIT_S} --agent=codex`, timeout: WAIT_S + 5, route: '/hook/permission', async: false });
+  for (const { ev, command, timeout, route, async: isAsync } of definitions) {
     const list = (cfg.hooks[ev] ||= []);
     const owned = list.flatMap((e) => e.hooks || []).filter((h) => oursCodex(h) && h.command.includes(route));
-    if (!owned.length) { list.push({ hooks: [{ type: 'command', command, timeout }] }); added++; }
-    else for (const h of owned) if (h.command !== command) { h.command = command; added++; }
+    if (!owned.length) { list.push({ hooks: [{ type: 'command', command, timeout, ...(isAsync ? { async: true } : {}) }] }); added++; }
+    else for (const h of owned) {
+      if (h.command !== command || h.timeout !== timeout || !!h.async !== !!isAsync) {
+        h.command = command; h.timeout = timeout;
+        if (isAsync) h.async = true; else delete h.async;
+        added++;
+      }
+    }
   }
   if (added) await writeSettings(cfg, file);
   console.log(`Codex: ${added ? `installed ${added} hooks in ${file}` : 'hooks already installed'}. Codex may require trusting these hooks.`);

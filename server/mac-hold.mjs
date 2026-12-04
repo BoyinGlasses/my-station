@@ -26,9 +26,9 @@ export const BACK_SEC = 20;
  *   phone on, a phone subscribed to push), phoneMs: how long it may wait for one (the hook's own limit, at most 10 min) }
  * Away from the Mac comes first: an office page left open on the Mac has focus but nobody looks at it.
  */
-export function holdPlan({ focused, barAlive, idleSec, pref, normalMs, barMs = BAR_HOLD_MS, phone = false, phoneMs = 0 }) {
+export function holdPlan({ focused, barAlive, idleSec, pref, normalMs, barMs = BAR_HOLD_MS, phone = false, phoneMs = 0, nonDarwin = false }) {
   const known = Number.isFinite(idleSec);
-  if (phone && phoneMs > 0 && known && idleSec >= BAR_IDLE_MAX_SEC) return { ms: phoneMs, by: 'phone' };
+  if (phone && phoneMs > 0 && ((known && idleSec >= BAR_IDLE_MAX_SEC) || (nonDarwin && !focused))) return { ms: phoneMs, by: 'phone' };
   if (focused) return { ms: normalMs, by: 'page' };
   if (pref && barAlive && known && idleSec < BAR_IDLE_MAX_SEC) return { ms: barMs, by: 'bar' };
   return { ms: 0, by: null };

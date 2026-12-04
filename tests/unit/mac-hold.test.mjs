@@ -48,3 +48,11 @@ test('a request coming in reads the idle time again when the reading is old, app
   t += 8000; assert.equal(await w.fresh(), 700); assert.equal(reads, 2);
   t += 4500; idle = 2; assert.equal(await w.fresh(4000), 2);                        // (a shorter age: the return watch)
 });
+
+test('non-macOS hosts enter phone away-mode when unfocused and phoneApprove is enabled', async () => {
+  const { holdPlan } = await import('../../server/mac-hold.mjs');
+  const win = { focused: false, barAlive: false, idleSec: Infinity, pref: true, normalMs: 45_000, phone: true, phoneMs: 595_000, nonDarwin: true };
+  assert.deepEqual(holdPlan(win), { ms: 595_000, by: 'phone' });
+  assert.deepEqual(holdPlan({ ...win, focused: true }), { ms: 45_000, by: 'page' });
+  assert.deepEqual(holdPlan({ ...win, phone: false }), { ms: 0, by: null });
+});
