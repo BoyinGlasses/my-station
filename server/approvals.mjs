@@ -84,7 +84,7 @@ export function createApprovals({
 
   const permPub = (p) => ({
     id: p.id, agent: p.agent || 'claude', sess: p.sess, name: p.name, tool: p.tool, type: p.type,
-    label: p.label, detail: p.detail, remember: p.remember, at: p.at, until: p.until,
+    label: p.label, detail: p.detail, risky: p.risky || null, remember: p.remember, at: p.at, until: p.until,
     kind: p.kind || 'perm', questions: p.questions, plan: p.plan, headless: !!p.headless,
   });
 
@@ -125,10 +125,19 @@ export function createApprovals({
     return { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } };
   }
 
-  function permDetail(p) {
+  function permRawDetail(p) {
     const i = p.tool_input || {};
-    const d = i.command || i.file_path || i.url || i.pattern || i.query || i.prompt || JSON.stringify(i);
-    return clip(redact(String(d)), 400);
+    return String(i.command || i.file_path || i.url || i.pattern || i.query || i.prompt || JSON.stringify(i));
+  }
+
+  function permDetail(p) {
+    return clip(redact(permRawDetail(p)), 400);
+  }
+
+  function permRisky(type, input) {
+    const i = input || {}, primary = permRawDetail({ tool_input: i });
+    const text = type === 'bash' ? primary : `${primary}\n${Object.values(i).filter((v) => typeof v === 'string').join('\n')}`;
+    return dangerKey({ kind: 'perm', type, detail: text });
   }
 
   function ruleText(sug) {
@@ -155,6 +164,7 @@ export function createApprovals({
       const entry = {
         id, agent: t.agent, task: t.id, sess: s?.id || null, name: t.from?.name || s?.name || t.agent,
         tool: tool.name, type: c.type, label: c.label, detail: permDetail({ tool_input: tool.input }),
+        risky: asking ? null : permRisky(c.type, tool.input),
         at: now, until: now + TASK_HOLD_MS, limit: TASK_HOLD_MS, long: false, headless: true,
         resolve: (body) => {
           try {
@@ -176,7 +186,7 @@ export function createApprovals({
       if (s) { s.status = 'wait'; broadcast({ k: 'sess', s: pub(s) }); }
       broadcast({ k: 'perm', p: permPub(entry) });
       const card = cards.get(t.id);
-      if (card) chat.setWork(card.id, { state: 'wait', ask: entry.detail, perm: id, risky: !!dangerKey(entry) });
+      if (card) chat.setWork(card.id, { state: 'wait', ask: entry.detail, perm: id, risky: !!(entry.risky || dangerKey(entry)) });
       pushOut({ title: tr('server.push.permTitle', { name: entry.name }), body: clip(`${c.label}: ${entry.detail}`, 180), tag: `perm-${id}`, url: '/', urgent: true });
     });
   }
@@ -201,8 +211,9 @@ export function createApprovals({
     const holdDur = headless ? Math.min(TASK_HOLD_MS, limit) : (hold || HOLD_MS);
     const entry = {
       id, res, agent, sess: s?.id || null, name: s?.name || base(p.cwd) || agent, tool: tool.name, type: c.type, label: c.label, detail: permDetail({ tool_input: tool.input }),
+      risky: permRisky(c.type, tool.input),
       remember: suggestion ? ruleText(suggestion) : null, suggestion, at: now, until: long ? 0 : now + holdDur, long, headless, phone: forPhone, task: lh.task?.id || run?.id || null,
-      limit: Math.min(PHONE_HOLD_MS, limit), pushText: `${c.label}: ${oneLine(permDetail(p))}`,
+      limit: Math.min(PHONE_HOLD_MS, limit), pushText: `${c.label}: ${oneLine(permDetail({ tool_input: tool.input }))}`,
     };
     if (!long) entry.timer = setTimeout(() => (headless ? giveBack(id, 'timeout') : keepForPhone(id, 'timeout')), holdDur);
     pending.set(id, entry);
@@ -214,7 +225,7 @@ export function createApprovals({
     const card = run && cards.get(run.id);
     if (card) {
       card.wait = clip(`${c.label}: ${oneLine(entry.detail)}`, 120);
-      chat.setWork(card.id, { state: 'wait', ask: card.wait, perm: id, risky: !!dangerKey(entry), steps: card.steps, n: card.n });
+      chat.setWork(card.id, { state: 'wait', ask: card.wait, perm: id, risky: !!(entry.risky || dangerKey(entry)), steps: card.steps, n: card.n });
       res.on('close', () => { if (cards.get(run.id) === card) { card.wait = null; chat.setWork(card.id, { state: 'work', ask: null, perm: null }); } });
     }
   }
