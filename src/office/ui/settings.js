@@ -18,6 +18,8 @@ import { setScene } from '../world/backdrops/index.js';
 import { TOKEN } from '../net/live.js';
 import { onQualityChange, quality, setQuality } from '../scene/quality.js';
 import { drawPortraits } from './portraits.js';
+import { fetchWeather, wx } from '../life/weather.js';
+import { DEMO } from '../demo/demo.js';
 import { DEFAULT_LANG, t as tr, lang } from '../../i18n/index.js';
 
 export let popLook;
@@ -75,17 +77,61 @@ function setToggle(k, v) {
     try { localStorage.setItem('office-season', v ? 'on' : 'off'); } catch { /* storage blocked */ }
     toast(tr(v ? 'settings.seasonOn' : 'settings.seasonOff')); setTimeout(() => location.reload(), 300);
   }
-  if (k === 'offline') {
-    state.offlineMode = v;
-    try { localStorage.setItem('office-offline', v ? 'on' : 'off'); } catch { /* storage blocked */ }
-    if (!STATIC) fetch('/api/privacy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ offline: v }) }).catch(() => {});
-  }
-  if (k === 'translate') {
-    state.translateOn = v;
-    try { localStorage.setItem('office-translate', v ? 'on' : 'off'); } catch { /* storage blocked */ }
-    if (!STATIC) fetch('/api/privacy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ translate: v }) }).catch(() => {});
-  }
+  if (k === 'offline' || k === 'translate') { setPrivacyToggle(k, v); return; }
   syncToggles();
+}
+async function setPrivacyToggle(k, v) {
+  const field = k === 'offline' ? 'offlineMode' : 'translateOn';
+  const lsKey = k === 'offline' ? 'office-offline' : 'office-translate';
+  if (STATIC || DEMO) {
+    state[field] = v;
+    try { localStorage.setItem(lsKey, v ? 'on' : 'off'); } catch { /* storage blocked */ }
+    syncToggles();
+    if (k === 'offline' && !state.offlineMode && wx.city) fetchWeather();
+    return;
+  }
+  if (!state.isLocal) {
+    syncToggles();
+    toast(tr('settings.privacyLocalOnly'));
+    return;
+  }
+  const prev = !!state[field];
+  state[field] = v;
+  syncToggles();
+  try {
+    const r = await fetch('/api/privacy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [k]: v }) });
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d?.ok) {
+      state[field] = prev;
+      syncToggles();
+      toast(d?.message || tr('settings.privacyFailed'));
+      return;
+    }
+    state.offlineMode = !!d.offline; state.translateOn = !!d.translate;
+    try { localStorage.setItem('office-offline', state.offlineMode ? 'on' : 'off'); localStorage.setItem('office-translate', state.translateOn ? 'on' : 'off'); } catch { /* storage blocked */ }
+    state.privacySynced = true;
+    syncToggles();
+    if (k === 'offline' && !state.offlineMode && wx.city) fetchWeather();
+  } catch {
+    state[field] = prev;
+    syncToggles();
+    toast(tr('settings.privacyFailed'));
+  }
+}
+export function syncPrivacy() {
+  if (STATIC || DEMO || !state.isLocal) {
+    state.privacySynced = true;
+    if (!state.offlineMode && wx.city && !wx.at) fetchWeather();
+    return;
+  }
+  return fetch('/api/privacy').then((r) => (r.ok ? r.json() : null)).then((d) => {
+    if (!d?.ok) return;
+    state.offlineMode = !!d.offline; state.translateOn = !!d.translate;
+    try { localStorage.setItem('office-offline', state.offlineMode ? 'on' : 'off'); localStorage.setItem('office-translate', state.translateOn ? 'on' : 'off'); } catch { /* ignore */ }
+    state.privacySynced = true;
+    syncToggles();
+    if (!state.offlineMode && wx.city && (!wx.at || Date.now() - wx.at > 15 * 60e3)) fetchWeather();
+  }).catch(() => {});
 }
 export function syncToggles() {
   let seasonOn = true, coachOn = true, drillOn = true, offlineOn = !!state.offlineMode, translateOn = !!state.translateOn;
@@ -135,14 +181,6 @@ export function setup() {
     const tg = e.target.closest('[data-tgl]'); if (tg) setToggle(tg.dataset.tgl, tg.getAttribute('aria-checked') !== 'true');
   });
   document.body.classList.toggle('is-stream', state.streamer);
-  if (!STATIC && state.isLocal) {
-    fetch('/api/privacy').then((r) => (r.ok ? r.json() : null)).then((d) => {
-      if (!d?.ok) return;
-      state.offlineMode = !!d.offline; state.translateOn = !!d.translate;
-      try { localStorage.setItem('office-offline', state.offlineMode ? 'on' : 'off'); localStorage.setItem('office-translate', state.translateOn ? 'on' : 'off'); } catch { /* ignore */ }
-      syncToggles();
-    }).catch(() => {});
-  }
   // graphics: the picked button, and which level Auto is using now
   const syncQuality = () => {
     for (const b of document.querySelectorAll('[data-quality]')) b.setAttribute('aria-pressed', String(b.dataset.quality === quality.choice));
