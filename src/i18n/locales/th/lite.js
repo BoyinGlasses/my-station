@@ -15,4 +15,20 @@ export default {
   none: 'ไม่มี session ที่ตรงกับ “{q}”',
   todoTitle: 'เช็กลิสต์: เสร็จ {done} จาก {n}',
   now: { wait: 'รอคุณอนุมัติ', waitOn: 'รอคุณ: {what}', done: 'เสร็จแล้ว' },
+  setup: {
+    checking: 'กำลังตรวจสอบ coding agent ที่ติดตั้งไว้…',
+    failed: 'ตรวจสอบ coding agent ที่ติดตั้งไว้ไม่ได้',
+    retry: 'ลองอีกครั้ง',
+    title: 'เช็กลิสต์การตั้งค่า 4 Harness',
+    refresh: '↻ รีเฟรช',
+    cli: 'CLI {mark}',
+    bridge: 'Bridge {mark}',
+    copy: 'คัดลอก',
+    copied: 'คัดลอกคำสั่งติดตั้งแล้ว',
+  },
+  attn: {
+    title: 'รอคุณอยู่ ({n})',
+    stuck: '{name}: ติดอยู่',
+    waiting: '{name}: กำลังรอ',
+  },
 };

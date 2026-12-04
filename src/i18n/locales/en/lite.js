@@ -15,4 +15,20 @@ export default {
   none: 'No session matches “{q}”.',
   todoTitle: 'Checklist: {done} of {n} done',
   now: { wait: 'Waiting for your approval', waitOn: 'Waiting for you: {what}', done: 'Done' },
+  setup: {
+    checking: 'Checking installed coding agents…',
+    failed: "Couldn't check installed coding agents.",
+    retry: 'Retry',
+    title: '4-Harness Setup Checklist',
+    refresh: '↻ Refresh',
+    cli: 'CLI {mark}',
+    bridge: 'Bridge {mark}',
+    copy: 'Copy',
+    copied: 'Copied install command',
+  },
+  attn: {
+    title: 'Needs you ({n})',
+    stuck: '{name}: stuck',
+    waiting: '{name}: waiting',
+  },
 };

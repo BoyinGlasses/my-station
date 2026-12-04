@@ -15,4 +15,20 @@ export default {
   none: 'Không phiên nào khớp “{q}”.',
   todoTitle: 'Danh sách việc: xong {done}/{n}',
   now: { wait: 'Chờ bạn duyệt', waitOn: 'Chờ bạn duyệt: {what}', done: 'Xong' },
+  setup: {
+    checking: 'Đang kiểm tra các agent lập trình đã cài…',
+    failed: 'Không kiểm tra được các agent lập trình đã cài.',
+    retry: 'Thử lại',
+    title: 'Kiểm tra cài đặt 4 agent',
+    refresh: '↻ Làm mới',
+    cli: 'CLI {mark}',
+    bridge: 'Cầu nối {mark}',
+    copy: 'Chép',
+    copied: 'Đã chép lệnh cài đặt',
+  },
+  attn: {
+    title: 'Cần bạn ({n})',
+    stuck: '{name}: đang kẹt',
+    waiting: '{name}: đang chờ',
+  },
 };
