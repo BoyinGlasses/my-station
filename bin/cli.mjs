@@ -262,29 +262,44 @@ async function uninstallClaude({ skipShared = false, file = SETTINGS } = {}) {
   // Only remove machine-wide service/VSIX/menubar when working on real settings and no other harness bridge remains.
   if (!skipShared && !opt('--settings') && !(await hasOtherBridgeInstalled('claude'))) await uninstallShared();
 }
-const AGY_EVENTS = ['SessionStart', 'PreInvocation', 'PreToolUse', 'PostToolUse', 'Stop'];
-const agyCommand = (event) => `"${fwd(process.execPath)}" "${fwd(path.join(ROOT, 'hooks', 'send.mjs'))}" http://127.0.0.1:${PORT}/event --async --agent=antigravity --event=${event} --response-json`;
-const agyOwned = (hook) => hook && Object.keys(hook).length === AGY_EVENTS.length && AGY_EVENTS.every((ev) => {
+const AGY_EVENTS = ['SessionStart', 'PreInvocation', 'PostToolUse', 'Stop'];
+const AGY_LEGACY_EVENTS = ['SessionStart', 'PreInvocation', 'PreToolUse', 'PostToolUse', 'Stop'];
+const AGY_SEND = `${WIN ? 'node' : `"${fwd(process.execPath)}"`} "${fwd(path.join(ROOT, 'hooks', 'send.mjs'))}"`;
+const agyCommand = (event) => `${AGY_SEND} http://127.0.0.1:${PORT}/event --fast --agent=antigravity --event=${event} --response-json`;
+const normCase = (s) => (WIN ? String(s || '').toLowerCase() : String(s || ''));
+const agySendNeedle = normCase(fwd(path.join(ROOT, 'hooks', 'send.mjs')));
+const agyMatchesShape = (hook, events) => !!hook && Object.keys(hook).length === events.length && events.every((ev) => {
   const handlers = hook?.[ev];
   const h = ev.includes('ToolUse') ? handlers?.[0]?.hooks?.[0] : handlers?.[0];
-  return handlers?.length === 1 && (!ev.includes('ToolUse') || (handlers[0].matcher === '*' && handlers[0].hooks?.length === 1 && Object.keys(handlers[0]).length === 2)) && h?.type === 'command' && h.timeout === 3 && Object.keys(h).length === 3 && typeof h.command === 'string' && h.command.includes(fwd(path.join(ROOT, 'hooks', 'send.mjs'))) && h.command.endsWith(`--agent=antigravity --event=${ev} --response-json`);
+  return handlers?.length === 1 && (!ev.includes('ToolUse') || (handlers[0].matcher === '*' && handlers[0].hooks?.length === 1 && Object.keys(handlers[0]).length === 2))
+    && h?.type === 'command' && h.timeout === 3 && Object.keys(h).length === 3
+    && typeof h.command === 'string'
+    && normCase(h.command).includes(agySendNeedle)
+    && h.command.endsWith(`--agent=antigravity --event=${ev} --response-json`);
 });
+const agyOwned = (hook) => agyMatchesShape(hook, AGY_EVENTS) || agyMatchesShape(hook, AGY_LEGACY_EVENTS);
 async function installAntigravity({ skipFinish = false, file = SETTINGS } = {}) {
   const cfg = await readSettings(file);
+  if (cfg['my-station'] && !agyOwned(cfg['my-station'])) throw new Error(`Refusing to overwrite existing my-station hook in ${file}`);
   if (cfg['my-office'] && !agyOwned(cfg['my-office'])) throw new Error(`Refusing to overwrite existing my-office hook in ${file}`);
   const hook = {};
   for (const ev of AGY_EVENTS) {
     const handler = { type: 'command', command: agyCommand(ev), timeout: 3 };
     hook[ev] = ev.includes('ToolUse') ? [{ matcher: '*', hooks: [handler] }] : [handler];
   }
-  if (JSON.stringify(cfg['my-office']) !== JSON.stringify(hook)) { cfg['my-office'] = hook; await writeSettings(cfg, file); }
+  const migrated = !!(cfg['my-office'] && agyOwned(cfg['my-office']));
+  if (migrated) delete cfg['my-office'];
+  if (migrated || JSON.stringify(cfg['my-station']) !== JSON.stringify(hook)) { cfg['my-station'] = hook; await writeSettings(cfg, file); }
   console.log(`Antigravity: hooks installed in ${file}.`);
   if (!skipFinish) await finishInstall();
 }
 async function uninstallAntigravity({ file = SETTINGS } = {}) {
   const cfg = await readSettings(file);
-  if (agyOwned(cfg['my-office'])) { delete cfg['my-office']; await writeSettings(cfg, file); }
-  console.log('Antigravity: office hooks removed if present.');
+  let changed = false;
+  if (agyOwned(cfg['my-station'])) { delete cfg['my-station']; changed = true; }
+  if (agyOwned(cfg['my-office'])) { delete cfg['my-office']; changed = true; }
+  if (changed) await writeSettings(cfg, file);
+  console.log('Antigravity: station hooks removed if present.');
 }
 const OPEN_CODE_IMPORT = `import { createOfficePlugin, createOpenCode2Plugin } from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'hooks', 'opencode.mjs')).href)};\n`;
 const officePlugin = (text) => text.startsWith(OPEN_CODE_IMPORT) && /^export default (?:process\.env\.OFFICE_OPENCODE_V1 === '1' \? createOfficePlugin\(\d+\) : createOpenCode2Plugin\(\d+\)|create(?:Office|OpenCode2)Plugin\(\d+\));\n$/.test(text.slice(OPEN_CODE_IMPORT.length));

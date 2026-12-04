@@ -844,6 +844,9 @@ if (!AI_OFF && process.env.OFFICE_AG_RUNS !== '0') watchAntigravity({
   dirs: process.env.OFFICE_AG_DIRS?.split(path.delimiter) || ['antigravity', 'antigravity-ide'].map((d) => path.join(os.homedir(), '.gemini', d, 'conversations')),
   onActive: ({ id, dir, mtime }) => {
     const sid = `antigravity:${id}`, key = sidToKey.get(sid) || sid; let s = bySid(sid);
+    // Do not clobber Office-managed ACP runs, pending approval states, or explicit Stop hooks.
+    if (tasks.of(sid)) return;
+    if (s && (s.status === 'wait' || (s.stoppedAt && mtime <= s.stoppedAt + 2000))) return;
     if (!s) {
       s = newSession(key); s.agent = 'antigravity'; s.provider = 'antigravity'; s.sid = sid; s.outcome = 'unknown';
       s.name = dir.includes('antigravity-ide') ? 'Antigravity IDE' : 'Antigravity'; sessions.set(key, s);

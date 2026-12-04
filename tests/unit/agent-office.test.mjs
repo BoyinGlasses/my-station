@@ -52,7 +52,7 @@ test('Office approvals, Antigravity resume and conversation history work across 
     const resumed = await post('/api/tasks', { sid: 'antigravity:source', text: 'continue original' });
     assert.equal(resumed.status, 200); await idle();
     const agCalls = fs.readFileSync(path.join(dir, 'antigravity.calls'), 'utf8').trim().split('\n').map(JSON.parse);
-    assert.equal(agCalls.at(-1).start.method, 'session/load'); assert.equal(agCalls.at(-1).start.params.sessionId, 'source');
+    assert.equal(agCalls.at(-1).start.method, 'session/fork'); assert.equal(agCalls.at(-1).start.params.sessionId, 'source');
     assert.equal((await post('/api/tasks', { dir, agent: 'codex', text: 'ask question' })).status, 200);
     const question = await until(async () => (await snapshot()).perms.find((x) => x.agent === 'codex' && x.kind === 'ask'));
     assert.equal((await post('/api/perm', { id: question.id, choice: 'answer', answers: [{ q: 0, pick: [1] }] })).status, 200);

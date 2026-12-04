@@ -37,7 +37,7 @@ export function createTasks({ dataDir, claude, codex = () => null, opencode = ()
     if (recent.length >= perHour) return { ok: false, code: 'tooMany' };
     const agent = from?.agent || 'claude';
     if (typeof model !== 'string' || (model && !/^[a-zA-Z0-9][a-zA-Z0-9._:/#-]{0,199}$/.test(model))) return { ok: false, code: 'badModel' };
-    if (!['claude', 'codex', 'opencode', 'antigravity'].includes(agent) || (agent === 'antigravity' && from?.fork)) return { ok: false, code: 'noAgent' };
+    if (!['claude', 'codex', 'opencode', 'antigravity'].includes(agent)) return { ok: false, code: 'noAgent' };
     const bin = (agent === 'codex' ? codex : agent === 'opencode' ? opencode : agent === 'antigravity' ? antigravity : claude)();
     if (!bin || (agent !== 'claude' && !bin.protocol)) return { ok: false, code: agent === 'claude' ? 'noClaude' : 'noAgent' };
     if (!dir || !fs.existsSync(dir)) return { ok: false, code: 'noDir' };

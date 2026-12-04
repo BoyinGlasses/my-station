@@ -22,10 +22,10 @@ try {
   const event = flags.find((f) => f.startsWith('--event='))?.slice(8);
   if (agent) body = JSON.stringify({ ...JSON.parse(body.toString('utf8')), agent, ...(event ? { hook_event_name: event } : {}) });
   const r = await fetch(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(quick ? 2000 : fast ? 300 : wait * 1000) });
-  if (!quick) { const text = await r.text(); if (r.ok) process.stdout.write(text); }   // (half an answer, or an error page, is no answer)
+  if (!quick && !flags.includes('--response-json')) { const text = await r.text(); if (r.ok) process.stdout.write(text); }   // (half an answer, or an error page, is no answer)
 } catch { /* the office is closed: Claude Code carries on as usual */ }
 if (flags.includes('--response-json')) {
   const ev = flags.find((f) => f.startsWith('--event='))?.slice(8);
   if (ev === 'Stop') process.stdout.write('{"decision":""}');
-  else if (ev !== 'PreToolUse') process.stdout.write('{}');
+  else process.stdout.write('{}');
 }

@@ -181,10 +181,10 @@ export function createWork({
         if (open && (s.status !== 'rest' || s.busy || [...getPending().values()].some((p) => p.sess === s.id))) return [409, { ok: false, code: 'macBusy', message: tr('chat.task.macBusy', { name }) }];
         if (open && s.jobId) { if (!bgOn() && !(await stopBgSession(s))) return [409, { ok: false, code: 'macOpen', message: tr('server.move.failed') }]; }
         else if (open) { const pk = await parkForPhone(s); if (!pk.ok) return [409, { ok: false, code: 'macOpen', message: pk.message }]; }
-        if (['codex', 'opencode'].includes(agent)) {
+        if (['codex', 'opencode', 'antigravity'].includes(agent)) {
           const branch = th?.sid && Date.now() - th.at < 6 * 3600e3 ? th.sid : null;
           from = { sid: branch || s.sid.slice(agent.length + 1), agent, fork: !branch, name, id: s.id, orig: key, chat: true };
-        } else from = { sid: agent === 'antigravity' ? s.sid.slice(agent.length + 1) : s.sid, agent, fork: false, name, id: s.id, orig: key, chat: true, acct: acctOf(s) || '' };
+        } else from = { sid: s.sid, agent, fork: false, name, id: s.id, orig: key, chat: true, acct: acctOf(s) || '' };
       } else {
         const on = th?.sid && !b.fresh && Date.now() - th.at < 6 * 3600e3 ? th.sid : null;
         const live = on && bySid(agent === 'claude' ? on : `${agent}:${on}`);
