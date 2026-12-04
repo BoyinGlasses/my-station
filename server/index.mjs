@@ -72,6 +72,7 @@ const DATA_DIR = dataDir(ROOT);   // tests and a second dev copy use their own
 const ACTION_LOG = path.join(DATA_DIR, 'actions.log');
 const PAGE_FILES = new Set(['/favicon.ico', '/icon.svg', '/apple-icon.png', '/opengraph-image.jpg', '/twitter-image.jpg', '/manifest.webmanifest', '/sw.js', '/icon-512.png']);   // (app/: the tab icons, the share card, the app on a phone's home screen; public/: its worker and big icon)
 const prefs = createPrefs(DATA_DIR), { tr } = prefs;   // tr('area.key', vars): words in the office's language (src/i18n)
+const isOffline = () => !!prefs.get('offlineMode');
 const num = (n, digits) => createT(prefs.lang()).num(n, digits);   // a number written the office's way (1,000 / 1.000)
 setI18n({ tr, num, lang: prefs.lang });   // the Mac drawer's tips (system.mjs) speak the same language
 const DESKS = 9;
@@ -106,7 +107,7 @@ const tilde = (p) => (!p ? '' : p === HOME ? '~' : p.startsWith(HOME + path.sep)
 const { toVi, cached: viCached } = createTranslator({
   dataDir: DATA_DIR,
   redact,
-  enabled: () => !prefs.get('offlineMode') && (envOf('TRANSLATE') === '1' || !!prefs.get('translate')),
+  enabled: () => !isOffline() && (envOf('TRANSLATE') === '1' || !!prefs.get('translate')),
   lang: () => prefs.lang(),
   onTranslated: (from, to) => {
     for (const x of feed) { if (x.label === from) x.label = to; if (x.desc === from) x.desc = to; }
@@ -189,6 +190,7 @@ const git = createGit({
   onPush: (r) => gitEvent(r, 'push', r.branch),
   onCi: (r) => { gitEvent(r, r.ci === 'red' ? 'cired' : 'cigreen', r.ciName); ciCard(r); },
   onRelease: (r, tag) => gitEvent(r, 'release', clip(redact(oneLine(tag)), 40)),   // (four of them off to the photo booth: people/photobooth.js)
+  isOffline,
 });
 const pollGit = () => git.poll([...sessions.values()].map((s) => s.cwd));
 
@@ -331,12 +333,12 @@ const rewriter = createRewriter({ claude: () => findClaude(), env: () => { const
 /* ---------- notifications on the phones that said yes (server/push.mjs): Claude's answers, and an approval a run started
    from the office needs while nobody has the office open; none while an office page is looked at ---------- */
 const claudeVersion = createClaudeVersion({ dataDir: DATA_DIR });   // (Claude Code's version on this computer, server/claude-version.mjs)
-const push = createPush({ dataDir: DATA_DIR, log: (l) => fsp.appendFile(ACTION_LOG, `${new Date().toISOString()} ${l}\n`).catch(() => {}) });
+const push = createPush({ dataDir: DATA_DIR, isOffline, log: (l) => fsp.appendFile(ACTION_LOG, `${new Date().toISOString()} ${l}\n`).catch(() => {}) });
 // (tests only: a phone that "gets" pushes, each one written to this file as a line of JSON)
 const PUSH_FAKE = envOf('PUSH_FAKE');
-if (PUSH_FAKE) Object.assign(push, { count: () => 1, notify: async (msg) => { await fsp.appendFile(PUSH_FAKE, `${JSON.stringify(msg)}\n`); return [201]; } });
+if (PUSH_FAKE) Object.assign(push, { count: () => 1, notify: async (msg) => { if (isOffline()) return []; await fsp.appendFile(PUSH_FAKE, `${JSON.stringify(msg)}\n`); return [201]; }, test: async (_ep, msg) => { if (isOffline()) return []; await fsp.appendFile(PUSH_FAKE, `${JSON.stringify(msg)}\n`); return [201]; } });
 const QUICK_FILE = path.join(DATA_DIR, 'quick.json');   // the chat's quick commands, once you change them (shared by the Mac and the phones)
-const pushOut = (msg) => { if (push.count() && !officeFocused()) push.notify(msg).catch(() => {}); };
+const pushOut = (msg) => { if (!isOffline() && push.count() && !officeFocused()) push.notify(msg).catch(() => {}); };
 
 /* ---------- what eats the plan (server/otel.mjs): Claude Code's own telemetry, received at /v1/metrics and /v1/logs
    ----------
@@ -747,7 +749,7 @@ const {
   limitHit, moveSession, autoMoveSoon, unpark, prepareAccount, startLogin, setEditorWrapper,
 } = createClaudeAccounts({
   root: ROOT, dataDir: DATA_DIR, port: PORT, home: HOME, claudeDir: CLAUDE_DIR, prefs, osAdapter: OS, findClaude,
-  sysSnapshot, sysAction, sessions, pending, chat, pub, broadcast, watching, actionLog: ACTION_LOG, tr,
+  sysSnapshot, sysAction, sessions, pending, chat, pub, broadcast, watching, actionLog: ACTION_LOG, tr, isOffline,
 });
 
 /* ---------- plan usage from Claude Code's status line ---------- */
@@ -846,7 +848,7 @@ async function procArgs() {
 const codexPs = async () => (envOf('CODEX_PROCS') === '0' ? [] : (await procArgs()).filter((p) => /codex/i.test(p.args)));
 const codex = AI_OFF ? null : createCodexAccounts({
   dir: path.join(DATA_DIR, 'codex'), seat: () => path.resolve(String(process.env.CODEX_HOME || path.join(os.homedir(), '.codex')).replace(/^~(?=$|[\\/])/, os.homedir())),
-  bin: () => { const b = findCodex(); return b?.args?.[0] || b?.file || null; }, procs: codexPs, openUrl, log: (s) => console.log(s),
+  bin: () => { const b = findCodex(); return b?.args?.[0] || b?.file || null; }, procs: codexPs, openUrl, isOffline, log: (s) => console.log(s),
   onChange: (what) => {
     aiSoon();
     const sw = what?.switched; if (!sw) return;
@@ -880,7 +882,7 @@ const idleSeconds = () => new Promise((r) => execFile('ioreg', ['-c', 'IOHIDSyst
 const ag = AI_OFF ? null : createAntigravityUsage({
   bin: findAntigravity,
   watching,
-  isOffline: () => !!prefs.get('offlineMode'),
+  isOffline,
   onChange: () => aiSoon(),
 });
 const hhmmOf = (t) => new Date(t).toLocaleTimeString(prefs.lang() === 'vi' ? 'vi-VN' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -1190,6 +1192,7 @@ const server = http.createServer((req, res) => {
       else if (op === 'report') {   // a phone that couldn't turn them on: why, for looking into it
         fsp.appendFile(ACTION_LOG, `${new Date().toISOString()} push trouble ${clip(oneLine(String(b?.why || '')), 20)} ${clip(oneLine(String(b?.detail || '')), 160)} ${isLoopback(req) ? 'mac' : clientIp(req)} ${clip(oneLine(String(req.headers['user-agent'] || '')), 120)}\n`).catch(() => {});
       } else if (op === 'test') {
+        if (isOffline()) { json(res, 403, { ok: false, message: tr('server.tunnel.offline') }); return; }
         const st = await push.test(endpoint || (isLoopback(req) ? '' : 'none'), { title: tr('server.push.testTitle'), body: tr('server.push.testBody'), tag: 'test', url: '/' });
         json(res, 200, { ok: st.length > 0 && st.every((x) => x >= 200 && x < 300), statuses: st, count: push.count() }); return;
       }
@@ -1267,7 +1270,10 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === 'POST' && url.pathname === '/api/tunnel/domain') {   // a fixed address on your domain: { host } ('' = back to a quick tunnel; this computer only)
     if (!isLoopback(req) || !sameOriginOf(req) || !String(req.headers['content-type'] || '').startsWith('application/json')) { json(res, 403, { ok: false, message: tr('server.api.approveOnMac') }); return; }
-    withJson(req, res, (b) => { const r = setTunnelDomain(b?.host); json(res, r.ok ? 200 : 400, { ...tunnelOut(), ...r }); });
+    withJson(req, res, (b) => {
+      if (String(b?.host || '').trim() && isOffline()) { json(res, 403, { ok: false, message: tr('server.tunnel.offline') }); return; }
+      const r = setTunnelDomain(b?.host); json(res, r.ok ? 200 : 400, { ...tunnelOut(), ...r });
+    });
     return;
   }
   if (url.pathname === '/api/tunnel' && (req.method === 'POST' || req.method === 'GET')) {   // the office from anywhere: { on } (this computer only)
@@ -1275,7 +1281,7 @@ const server = http.createServer((req, res) => {
     if (!isLoopback(req) || !sameOrigin || (req.method === 'POST' && !String(req.headers['content-type'] || '').startsWith('application/json'))) { json(res, 403, { ok: false, message: tr('server.api.approveOnMac') }); return; }
     if (req.method === 'GET') { Promise.race([bgRun.probe(findClaude()).catch(() => null), new Promise((r) => setTimeout(r, 4000))]).then(() => json(res, 200, tunnelOut())); return; }   // (whether this Claude Code has background sessions: looked at once)
     withJson(req, res, (b) => {
-      if (b?.on && prefs.get('offlineMode')) { json(res, 403, { ok: false, message: 'Offline / Privacy mode is enabled.' }); return; }
+      if (b?.on && isOffline()) { json(res, 403, { ok: false, message: tr('server.tunnel.offline') }); return; }
       prefs.set('tunnel', b?.on ? true : undefined);
       fsp.appendFile(ACTION_LOG, `${new Date().toISOString()} tunnel ${b?.on ? 'on' : 'off'}\n`).catch(() => {});
       if (b?.on) startTunnel(); else stopTunnel();
@@ -1737,7 +1743,7 @@ if (!NO_NEXT) {
 }
 
 const { tunnel, lanFixed, lanServers, syncLan, lanIsOn, tunnelOut, setTunnelDomain, startTunnel, stopTunnel, killStaleTunnel, cleanup: cleanupTunnel } = createTunnel({
-  dataDir: DATA_DIR, port: PORT, host: HOST, prefs, server, osAdapter: OS, alive, actionLog: ACTION_LOG, tr, currentPin, rcAtStartup, bgOut, pushOut,
+  dataDir: DATA_DIR, port: PORT, host: HOST, prefs, server, osAdapter: OS, alive, actionLog: ACTION_LOG, tr, currentPin, rcAtStartup, bgOut, pushOut, isOffline,
 });
 // Giving Claude work from a phone is Claude Code's own Remote Control: with remoteControlAtStartup in its settings every
 // new session opens its bridge by itself (the other accounts share these settings by a link), and the office shows each
@@ -1784,7 +1790,7 @@ for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => process.exit(0));
 
 server.listen(PORT, HOST, () => {
   syncLan();
-  if (prefs.get('tunnel')) startTunnel(); else killStaleTunnel().catch(() => {});
+  if (prefs.get('tunnel') && !isOffline()) startTunnel(); else killStaleTunnel().catch(() => {});
   scanSessions();
   scanCleanups().catch(() => {});   // macOS paths; elsewhere there may be nothing to scan
   trackOwners();
