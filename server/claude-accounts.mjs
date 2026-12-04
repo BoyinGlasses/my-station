@@ -36,9 +36,10 @@ export function createClaudeAccounts({
   root, dataDir, port, home, claudeDir, prefs, osAdapter, findClaude,
   sysSnapshot, sysAction, sessions, pending, chat, pub, broadcast, watching, actionLog, tr,
 }) {
-  const tilde = (p) => (!p ? '' : p === home ? '~' : p.startsWith(home + path.sep) ? '~' + p.slice(home.length) : p);
+  const userHome = home || os.homedir();
+  const tilde = (p) => (!p ? '' : p === userHome ? '~' : p.startsWith(userHome + path.sep) ? '~' + p.slice(userHome.length) : p);
   const LIMITS_FILE = path.join(dataDir, 'limits.json');
-  const ACCOUNT_FILE = process.env.CLAUDE_CONFIG_DIR ? path.join(claudeDir, '.claude.json') : path.join(os.homedir(), '.claude.json');
+  const ACCOUNT_FILE = process.env.CLAUDE_CONFIG_DIR ? path.join(claudeDir, '.claude.json') : path.join(userHome, '.claude.json');
   const NOW_FILE = path.join(dataDir, 'account-now');
   const SWITCH_FILE = path.join(dataDir, 'claude-switch.sh');
   const CLOSING_DIR = path.join(dataDir, 'closing');
@@ -246,7 +247,7 @@ export function createClaudeAccounts({
   }
 
   function scanAccounts() {
-    const h = os.homedir(), found = new Set();
+    const h = userHome, found = new Set();
     for (const d of String(process.env.OFFICE_CLAUDE_DIRS || '').split(path.delimiter).filter(Boolean)) found.add(path.resolve(d.replace(/^~(?=$|[\\/])/, h)));
     try { for (const e of fs.readdirSync(h, { withFileTypes: true })) if (/^\.claude-./.test(e.name) && (e.isDirectory() || e.isSymbolicLink())) found.add(path.join(h, e.name)); } catch { /* no home */ }
     const next = [...found].filter((d) => path.resolve(d) !== path.resolve(claudeDir) && loggedIn(d)).sort();
@@ -288,7 +289,7 @@ export function createClaudeAccounts({
     if (was?.state === 'waiting') return was;
     const bin = findClaude();
     if (!bin) return { slug, state: 'failed', note: tr('server.account.noCli') };
-    const urlFile = path.join(dataDir, `login-${slug}.url`), env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(os.homedir(), `.claude-${slug}`) };
+    const urlFile = path.join(dataDir, `login-${slug}.url`), env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(userHome, `.claude-${slug}`) };
     try { fs.rmSync(urlFile, { force: true }); } catch { /* none */ }
     if (process.platform !== 'win32') Object.assign(env, { BROWSER: browserScript(), OFFICE_LOGIN_URL_FILE: urlFile });
     const L = { slug, state: 'waiting', url: '', note: '' };
@@ -312,7 +313,7 @@ export function createClaudeAccounts({
   async function prepareAccount(name) {
     const slug = slugOf(name);
     if (!slug) return { ok: false, message: tr('server.account.badName') };
-    const dir = path.join(os.homedir(), `.claude-${slug}`), settings = path.join(dir, 'settings.json');
+    const dir = path.join(userHome, `.claude-${slug}`), settings = path.join(dir, 'settings.json');
     if (path.resolve(dir) === path.resolve(claudeDir)) return { ok: false, message: tr('server.account.isMain') };
     await fsp.mkdir(dir, { recursive: true });
     let ownStatus = false;

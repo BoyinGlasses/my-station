@@ -15,11 +15,12 @@ test('shareWithMain preserves secondary settings.json without EPERM data loss on
     const mainSettings = JSON.stringify({ hooks: { Stop: [{ hooks: [{ command: 'http://127.0.0.1:4310/event' }] }] } });
     fs.writeFileSync(path.join(mainDir, 'settings.json'), mainSettings);
     fs.writeFileSync(path.join(secDir, 'settings.json'), JSON.stringify({ hooks: {} }));
+    fs.writeFileSync(path.join(secDir, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'work@example.com' } }));
 
     const acct = createClaudeAccounts({
       root: dir, dataDir: path.join(dir, 'data'), port: 4310, home: dir, claudeDir: mainDir,
       prefs: { get: () => false, set: () => {} },
-      osAdapter: { readOauthToken: () => null },
+      osAdapter: { claudeLogin: async () => null },
       findClaude: () => null,
       sysSnapshot: async () => null, sysAction: async () => null,
       sessions: new Map(), pending: new Map(),
@@ -27,6 +28,7 @@ test('shareWithMain preserves secondary settings.json without EPERM data loss on
       watching: () => false, actionLog: path.join(dir, 'actions.log'), tr: (k) => k,
     });
 
+    acct.scanAccounts();
     acct.shareWithMain(secDir);
     const secSettings = path.join(secDir, 'settings.json');
     assert.equal(fs.existsSync(secSettings), true, 'secondary settings.json must exist after shareWithMain');
