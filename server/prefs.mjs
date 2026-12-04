@@ -13,7 +13,7 @@ export function createPrefs(dataDir) {
   const file = path.join(dataDir, 'prefs.json');
   let prefs = {};
   try { prefs = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { /* first run */ }
-  const lang = () => pickLang(prefs.lang || process.env.OFFICE_LANG);
+  const lang = () => pickLang(prefs.lang || process.env.STATION_LANG || process.env.OFFICE_LANG);
   let seq = 0;
   const save = () => {
     const tmp = `${file}.${process.pid}.${++seq}.tmp`;
