@@ -23,7 +23,7 @@ import { fold, projectOf } from '../../shared/path-label.js';
 
 export let lite = false;
 let filter = 'all', query = '', head = null, tabs = null, attnEl = null, permHost = null, listEl = null, setupEl = null, emptyEl = null;
-let setupLoaded = false, setupData = null;
+let setupLoaded = false, setupLoading = false, setupFailed = false, setupData = null, setupSig = '', attnSig = '';
 const GROUPS = ['wait', 'work', 'rest'];
 export const project = (s) => projectOf(s);
 export const statusOf = (s) => (s.status === 'wait' ? 'wait' : s.status === 'rest' ? 'rest' : 'work');
@@ -108,35 +108,55 @@ function build() {
   box.replaceChildren(head, attnEl, permHost, listEl, setupEl, emptyEl);
 }
 async function loadSetup(force = false) {
-  if (DEMO || !state.isLocal) return;
+  if (DEMO || !state.isLocal || setupLoading) return;
   if (setupLoaded && !force) return;
-  setupLoaded = true;
+  setupLoading = true; setupFailed = false;
+  if (force) renderSetup();
   const d = await fetch('/api/doctor').then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  if (d?.harnesses) { setupData = d.harnesses; renderSetup(); }
+  setupLoading = false;
+  if (d?.harnesses) { setupData = d.harnesses; setupLoaded = true; setupFailed = false; }
+  else { setupData = null; setupLoaded = false; setupFailed = true; }
+  renderSetup();
 }
 function renderSetup() {
   if (!setupEl) return;
   const show = !sessions.size && !DEMO && state.isLocal;
   setupEl.hidden = !show;
-  if (!show) return;
-  if (!setupData) { loadSetup(); setupEl.replaceChildren(el('p', 'v2-setup-sub', 'Checking installed coding agents…')); return; }
+  if (!show) { setupSig = ''; return; }
+  if (!setupData && !setupFailed && !setupLoading) loadSetup();
+  const sig = setupData
+    ? `ok:${setupData.map((x) => `${x.name}:${x.cli ? 1 : 0}:${x.bridge ? 1 : 0}`).join('|')}`
+    : setupFailed ? 'fail' : 'load';
+  if (sig === setupSig) return;
+  setupSig = sig;
+  if (!setupData) {
+    if (setupFailed) {
+      const h = el('div', 'v2-setup-head');
+      const rt = el('button', 'btn btn--sm', tr('lite.setup.retry')); rt.type = 'button'; rt.addEventListener('click', () => loadSetup(true));
+      h.append(el('p', 'v2-setup-sub', tr('lite.setup.failed')), rt);
+      setupEl.replaceChildren(h);
+      return;
+    }
+    setupEl.replaceChildren(el('p', 'v2-setup-sub', tr('lite.setup.checking')));
+    return;
+  }
   const h = el('div', 'v2-setup-head');
-  const rf = el('button', 'btn btn--sm', '↻ Refresh'); rf.type = 'button'; rf.addEventListener('click', () => loadSetup(true));
-  h.append(el('b', null, '4-Harness Setup Checklist'), rf);
+  const rf = el('button', 'btn btn--sm', tr('lite.setup.refresh')); rf.type = 'button'; rf.addEventListener('click', () => loadSetup(true));
+  h.append(el('b', null, tr('lite.setup.title')), rf);
   const rows = el('div', 'v2-setup-grid');
   for (const item of setupData) {
     const card = el('div', `v2-setup-card${item.cli && item.bridge ? ' is-ready' : item.cli ? ' is-cli' : ''}`);
     card.append(
       el('b', null, item.name),
-      el('span', 'v2-setup-pill', `CLI ${item.cli ? '✓' : '—'}`),
-      el('span', 'v2-setup-pill', `Bridge ${item.bridge ? '✓' : '—'}`),
+      el('span', 'v2-setup-pill', tr('lite.setup.cli', { mark: item.cli ? '✓' : '—' })),
+      el('span', 'v2-setup-pill', tr('lite.setup.bridge', { mark: item.bridge ? '✓' : '—' })),
     );
     rows.append(card);
   }
   const cmd = 'npx my-station install --all';
   const cmdBar = el('div', 'v2-setup-cmd');
-  const cp = el('button', 'btn btn--sm', 'Copy'); cp.type = 'button';
-  cp.addEventListener('click', () => navigator.clipboard?.writeText(cmd).then(() => toast('Copied install command')).catch(() => {}));
+  const cp = el('button', 'btn btn--sm', tr('lite.setup.copy')); cp.type = 'button';
+  cp.addEventListener('click', () => navigator.clipboard?.writeText(cmd).then(() => toast(tr('lite.setup.copied'))).catch(() => {}));
   cmdBar.append(el('code', null, cmd), cp);
   setupEl.replaceChildren(h, rows, cmdBar);
 }
@@ -144,12 +164,15 @@ function renderAttention(all) {
   if (!attnEl) return;
   const items = [];
   for (const p of perms.values()) {
-    items.push({ kind: 'perm', label: `${p.name}: ${p.label || p.tool}`, onClick: () => permHost?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) });
+    items.push({ key: `p:${p.id}`, kind: 'perm', label: `${p.name}: ${p.label || p.tool}`, onClick: () => permHost?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) });
   }
   for (const s of all) {
-    if (s.stuck && statusOf(s) !== 'rest') items.push({ kind: 'stuck', label: `${dn(s)}: stuck`, onClick: () => openSession(s.id) });
-    else if (s.status === 'wait' && ![...perms.values()].some((p) => p.sess === s.id)) items.push({ kind: 'wait', label: `${dn(s)}: waiting`, onClick: () => openSession(s.id) });
+    if (s.stuck && statusOf(s) !== 'rest') items.push({ key: `k:${s.id}`, kind: 'stuck', label: tr('lite.attn.stuck', { name: dn(s) }), onClick: () => openSession(s.id) });
+    else if (s.status === 'wait' && ![...perms.values()].some((p) => p.sess === s.id)) items.push({ key: `w:${s.id}`, kind: 'wait', label: tr('lite.attn.waiting', { name: dn(s) }), onClick: () => openSession(s.id) });
   }
+  const sig = items.length ? `${items.length}|${items.slice(0, 6).map((it) => `${it.key}:${it.kind}:${it.label}`).join('|')}` : '';
+  if (sig === attnSig) return;
+  attnSig = sig;
   attnEl.hidden = !items.length;
   if (!items.length) { attnEl.replaceChildren(); return; }
   const chips = items.slice(0, 6).map((it) => {
@@ -158,7 +181,7 @@ function renderAttention(all) {
     b.addEventListener('click', it.onClick);
     return b;
   });
-  attnEl.replaceChildren(el('span', 'v2-attn-title', `Needs you (${items.length})`), ...chips);
+  attnEl.replaceChildren(el('span', 'v2-attn-title', tr('lite.attn.title', { n: items.length })), ...chips);
 }
 export function setLite(on) {
   // opened in 2D: the 3D world is built now, a few seconds (the toast gets a frame to show first)
