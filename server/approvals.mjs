@@ -65,6 +65,7 @@ export function createApprovals({
   }
 
   function phonePush(entry, text) {
+    if (prefs.get('offlineMode')) return;
     const title = tr(entry.kind === 'ask' ? 'server.push.askTitle' : entry.kind === 'plan' ? 'server.push.planTitle' : 'server.push.waitTitle', { name: entry.name });
     push.notify({ title, body: clip(text, 180), tag: `perm-${entry.id}`, url: '/', urgent: true }).catch(() => {});
   }
