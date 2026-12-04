@@ -84,7 +84,7 @@ async function steer(m) {
   if (r?.ok) {
     m.st = 'done';
     m.text = r.how === 'later' ? `🕒 ${m.text}` : `💬 ${m.text}`;
-    toast(r.how === 'later' ? (r.message || `${dn(s) || 'Agent'}: queued for next turn`) : tr('chat.steer.sent', { name: dn(s) || 'Agent' }));
+    toast(r.how === 'later' ? (r.message || tr('chat.steer.queued', { name: dn(s) || 'Agent' })) : tr('chat.steer.sent', { name: dn(s) || 'Agent' }));
     onDone();
   }
   else { m.st = 'fail'; m.note = r?.message || tr('drawer.unreachable'); }
