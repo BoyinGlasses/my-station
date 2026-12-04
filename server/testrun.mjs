@@ -22,14 +22,55 @@ const RUNNERS = [
 ];
 const PREFIX = /^(?:(?:\w+=\S*|timeout\s+\S+|time|nice|command|exec|npx|pnpx|bunx|pnpm\s+(?:exec|dlx)|yarn\s+dlx|uv\s+run|poetry\s+run|pipenv\s+run|bundle\s+exec)\s+)+/;
 
-const PS_FLAG = String.raw`-(?:(?:ExecutionPolicy|ep|WindowStyle|w|InputFormat|if|OutputFormat|of|WorkingDirectory|wd|Version|v|ConfigurationName|CustomPipeName|SettingsFile)\s+(?:"[^"]*"|'[^']*'|\S+)|[A-Za-z]+)\s+`;
-const SHELL_WRAP = new RegExp(`^(?:(?:powershell(?:\\.exe)?|pwsh(?:\\.exe)?)\\s+(?:${PS_FLAG})*?-(?:Command|c)\\s+|cmd(?:\\.exe)?\\s+(?:\\/[a-z]\\s+)*\\/c\\s+|(?:ba|z|da)?sh\\s+-[a-z]*c\\s+)(['"]?)([\\s\\S]*)\\1$`, 'i');
+const PS_VALUED = new Set([
+  'executionpolicy', 'ep', 'windowstyle', 'w', 'inputformat', 'if', 'outputformat', 'of',
+  'workingdirectory', 'wd', 'version', 'v', 'configurationname', 'custompipename', 'settingsfile',
+]);
+
+function stripOuterQuotes(s) {
+  const t = s.trim();
+  if (t.length >= 2 && ((t[0] === '"' && t.at(-1) === '"') || (t[0] === "'" && t.at(-1) === "'"))) return t.slice(1, -1).trim();
+  return t;
+}
+
+function unwrapShell(raw) {
+  const ps = /^(?:powershell(?:\.exe)?|pwsh(?:\.exe)?)\s+/i.exec(raw);
+  if (ps) {
+    let i = ps[0].length;
+    while (i < raw.length) {
+      while (i < raw.length && /\s/.test(raw[i])) i++;
+      if (raw[i] !== '-') return raw;
+      let j = i + 1;
+      while (j < raw.length && /[A-Za-z]/.test(raw[j])) j++;
+      const flag = raw.slice(i + 1, j).toLowerCase();
+      if (!flag || (j < raw.length && !/\s/.test(raw[j]))) return raw;
+      i = j;
+      while (i < raw.length && /\s/.test(raw[i])) i++;
+      if (flag === 'command' || flag === 'c') return stripOuterQuotes(raw.slice(i));
+      if (PS_VALUED.has(flag)) {
+        if (i >= raw.length) return raw;
+        if (raw[i] === '"' || raw[i] === "'") {
+          const q = raw[i++];
+          const end = raw.indexOf(q, i);
+          if (end < 0) return raw;
+          i = end + 1;
+        } else {
+          while (i < raw.length && !/\s/.test(raw[i])) i++;
+        }
+      }
+    }
+    return raw;
+  }
+  const cmd = /^cmd(?:\.exe)?\s+(?:\/(?!c\s)[a-z]\s+)*\/c\s+/i.exec(raw);
+  if (cmd) return stripOuterQuotes(raw.slice(cmd[0].length));
+  const sh = /^(?:ba|z|da)?sh\s+-[a-z]*c\s+/i.exec(raw);
+  if (sh) return stripOuterQuotes(raw.slice(sh[0].length));
+  return raw;
+}
 
 /** The runner a command starts ('vitest', 'npm test', 'pytest'…), or null when it starts none. */
 export function testRunner(command) {
-  let raw = String(command || '').trim();
-  const wrap = SHELL_WRAP.exec(raw);
-  if (wrap) raw = wrap[2].trim();
+  const raw = unwrapShell(String(command || '').trim());
   for (const part of raw.split(/\s*(?:&&|\|\||;|\n)\s*/)) {
     const seg = part.trim().replace(PREFIX, '');
     if (!seg || /(?:^|\s)(?:--help|-h|--version|--list|--collect-only)(?=\s|$)/.test(seg)) continue;
