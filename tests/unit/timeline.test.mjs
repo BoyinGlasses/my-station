@@ -33,3 +33,16 @@ test('R08: late-arriving sid merges into existing session row instead of splitti
   assert.equal(tl.rows[0].key, 'codex:abc');
   assert.equal(tl.rows[0].totals.prompts, 1);
 });
+
+test('stats event carrying a newly discovered sid migrates existing row instead of splitting', () => {
+  const items = [
+    { t: T0, m: { k: 'ev', e: { sess: 's1', type: 'prompt', label: 'run' }, s: { id: 's1', name: 'app', status: 'work' } } },
+    { t: T0 + 5_000, m: { k: 'ev', e: { sess: 's1', type: 'edit', label: 'a.ts' }, s: { id: 's1', name: 'app', status: 'work' } } },
+    { t: T0 + 15_000, m: { k: 'stats', post: 'main', s: { id: 's1', sid: 'claude-99', name: 'app', status: 'work' } } },
+    { t: T0 + 25_000, m: { k: 'ev', e: { sess: 's1', type: 'stop' }, s: { id: 's1', sid: 'claude-99', name: 'app', status: 'rest' } } },
+  ];
+  const tl = buildTimeline(items, T0, T0 + 30_000);
+  assert.equal(tl.rows.length, 1);
+  assert.equal(tl.rows[0].key, 'claude-99');
+  assert.deepEqual(tl.rows[0].spans.map((x) => x[2]), ['think', 'edit', 'think', 'turn']);
+});
