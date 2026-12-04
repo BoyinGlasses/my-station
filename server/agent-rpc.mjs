@@ -90,7 +90,19 @@ export function runAgent(t, { onEvent, onStep, onPermission, onDone }) {
       if (codex && p?.threadId && p.threadId !== t.sid) return undefined;
       if (method === 'session/request_permission') {
         // ACP subagents may emit permission requests under a child sessionId; forward them to the same approval queue.
-        const call = p.toolCall || {}, tool = normalizeTool(t.agent, call.kind === 'execute' ? 'Bash' : call.kind === 'edit' ? 'Edit' : call.title, call.rawInput || {});
+        const call = p.toolCall || {};
+        const rawInput = call.rawInput && typeof call.rawInput === 'object' && !Array.isArray(call.rawInput) ? call.rawInput : {};
+        const hasVal = (v) => (typeof v === 'string' && v.trim().length > 0) || (Array.isArray(v) && v.length > 0);
+        const isExec = call.kind === 'execute', isEdit = call.kind === 'edit';
+        const hasPayload = isExec
+          ? [rawInput.command, rawInput.cmd, rawInput.CommandLine].some(hasVal)
+          : isEdit
+            ? [rawInput.file_path, rawInput.filePath, rawInput.Path, rawInput.path].some(hasVal)
+            : [rawInput.command, rawInput.cmd, rawInput.CommandLine, rawInput.file_path, rawInput.filePath, rawInput.query, rawInput.url, rawInput.pattern, rawInput.prompt].some(hasVal);
+        const input = !hasPayload && typeof call.title === 'string' && call.title.trim()
+          ? (isExec ? { ...rawInput, command: call.title } : isEdit ? { ...rawInput, file_path: call.title } : Object.keys(rawInput).length ? rawInput : { command: call.title })
+          : rawInput;
+        const tool = normalizeTool(t.agent, isExec ? 'Bash' : isEdit ? 'Edit' : call.title, input);
         const allow = p.options?.find((o) => o.kind === 'allow_once' || o.kind === 'allow');
         const deny = p.options?.find((o) => o.kind === 'reject_once' || o.kind === 'reject');
         const yes = allow && await onPermission?.(t, { tool: tool.name, input: tool.input });
