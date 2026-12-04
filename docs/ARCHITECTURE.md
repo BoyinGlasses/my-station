@@ -1,6 +1,6 @@
 # Architecture
 
-My Office is two programs in one repository:
+My Station is two programs in one repository:
 
 1. **A local server** (`server/`, plain Node.js ESM, no build step). Claude Code hooks POST every event to it; it keeps one
    record per open session, measures the Mac, and streams compact events to the page over Server-Sent Events. It also
@@ -36,7 +36,7 @@ Claude Code ──OpenTelemetry (OTLP/HTTP JSON)──▶ /v1/metrics, /v1/logs 
 | `../menubar/MyOfficeBar.swift` | The Mac's menu bar icon (built by `install` with swiftc into an app in the data folder, started by the server): reads /api/panel every 3 s for the number of sessions waiting or at work and the limits' level, opens /panel in a popover, notifies when a session starts waiting or finishes. |
 | `models.mjs` | "Model: người điều phối và subagent" (Settings → More): the session's model (`model` in ~/.claude/settings.json) and its subagents' (env CLAUDE_CODE_SUBAGENT_MODEL, and _FORCE for every subagent), and the office's note in ~/.claude/CLAUDE.md asking Claude to split big tasks among subagents, taken out exactly when off. |
 | `codex-accounts.mjs` | "Nhiều tài khoản Codex": the ChatGPT accounts Codex signs in with. Each has a copy of its sign-in (a Codex home of its own in data/codex) so `codex app-server` reads its usage; using one puts its auth.json into ~/.codex (the one there saved back first: refresh tokens rotate), adding one runs Codex's sign-in in a home of its own; switching by itself when the one in use runs out. Which account a running codex started on, from when each sat in ~/.codex. |
-| `antigravity-accounts.mjs` | "Nhiều tài khoản Antigravity": Antigravity IDE's sign-in and what it heard of the account (quota per model) from its state database (protobuf in base64, read with sqlite3); each account's pair kept in data/antigravity and written back while the IDE is closed (a switch waits for it to close, or the office closes and reopens it, never with a Claude session in it at work); adding one takes the sign-in out and opens the IDE. |
+| `antigravity-usage.mjs` | Cross-platform read-only Antigravity quota powered by the official `agy usage --json` CLI command (per-model remaining fraction and reset time; honours offline mode, no IDE state database reads or restarts). |
 | `otel.mjs` | "What eats your plan": an OpenTelemetry receiver for Claude Code's own cost and token counters and api_request events (OTLP/HTTP JSON at `/v1/metrics` and `/v1/logs`, loopback only). Delta and cumulative counters each counted once; a session is read from its counters, or from its events when it sent none; daily sums per session and attribution in `data/otel/`, 30 days. `src/shared/burn.js` sums them for `/api/burn` and the demo. |
 | `otel-setup.mjs` | The telemetry block `install` adds to `~/.claude/settings.json` (only when there is none of yours, tagged so `uninstall` removes exactly it), and how to tell whose telemetry it is. |
 | `tasks.mjs` | "Give work": a `claude -p` run on this Mac from the chat or a phone, carrying on a tagged conversation (`--resume --fork-session`) or new in a known folder; caps, photos, its answer back to the chat. |
@@ -45,7 +45,7 @@ Claude Code ──OpenTelemetry (OTLP/HTTP JSON)──▶ /v1/metrics, /v1/logs 
 | `rewrite.mjs` | The chat's "✨ Viết lại cho rõ": a message for Claude rewritten as goal / context / done-when by `claude -p` on a small model, with no tools, one turn, no session saved and the hooks off; text only, one at a time, 20 an hour. The rest of the prompt helper is in the page (`src/shared/prompt-coach.js`). |
 | `tenure.mjs` | Each project's working life (`data/tenure.json`): first and last session, on how many days, how many turns; which are due a farewell (Settings → More), which came back, which are still interns and which are ready to be made permanent. The first run reads, once, the dates and folders of Claude Code's transcripts (the projects already there). |
 | `lift-service.mjs` | The lift's servicing after a start (a scene the office draws, `life/lift-service.js`): three minutes, five when the server starts on a build it has not run before (`data/lift.json` keeps the last one); the inspection sticker that build gets. In the live snapshot as `lift`. |
-| `prefs.mjs` | The office's language (`data/prefs.json`, `OFFICE_LANG`) and the server's translator `tr()`. |
+| `prefs.mjs` | The office's language (`data/prefs.json`, `STATION_LANG` / `OFFICE_LANG`) and the server's translator `tr()`. |
 
 `bin/cli.mjs` installs the hooks (curl on macOS and Linux, `hooks/send.mjs` on Windows) and, through `bin/service.mjs`, the
 background service: launchd, a systemd user service, or a script in the Windows Startup folder.
@@ -95,7 +95,7 @@ The office has one language at a time, picked in Settings and kept by the server
 the words too (event labels, cleanup tips, trophy names). On each page request the server puts it in the
 `x-office-lang` header; components read it with `getT()` (`src/i18n/server.ts`), the layout sets `<html lang>`, and the
 engine's `tr()` reads that attribute. Changing the language broadcasts `{k:'lang'}` and every open page reloads.
-`?lang=vi` shows one visit in another language. The dictionaries are plain JS objects, one folder per language and one
+`?lang=vi` or `?lang=th` shows one visit in another language. The dictionaries are plain JS objects, one folder per language (`en`, `vi`, `th`) and one
 file per area; English is the reference and the fallback.
 
 ## The online demo
