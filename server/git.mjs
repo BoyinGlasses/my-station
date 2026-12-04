@@ -23,9 +23,9 @@ const runGh = (args, cwd, timeout = 15000) => run(GH.file, [...(GH.args || []), 
 const ciOn = () => (process.env.STATION_CI ?? process.env.OFFICE_CI) !== '0';
 
 /**
- * @param {{ onRepo: (r: object) => void, onCommit: (r: object, subject: string) => void, onPush: (r: object) => void, onCi: (r: object, was: string|null) => void, onRelease?: (r: object, tag: string) => void }} o
+ * @param {{ onRepo: (r: object) => void, onCommit: (r: object, subject: string) => void, onPush: (r: object) => void, onCi: (r: object, was: string|null) => void, onRelease?: (r: object, tag: string) => void, isOffline?: () => boolean }} o
  */
-export function createGit({ onRepo, onCommit, onPush, onCi, onRelease = () => {} }) {
+export function createGit({ onRepo, onCommit, onPush, onCi, onRelease = () => {}, isOffline = () => false }) {
   const roots = new Map();   // folder -> its repository root, '' when it is not in one
   const repos = new Map();   // root -> { root, name, branch, dirty, ahead, head, upstream, ci, ciName, ciUrl, born }
   let polling = null, ciPolling = null;
@@ -73,7 +73,7 @@ export function createGit({ onRepo, onCommit, onPush, onCi, onRelease = () => {}
     for (const root of [...repos.keys()]) if (!live.has(root)) repos.delete(root);
   }
   async function pollCiNow() {
-    if (!ciOn() || !GH) return;
+    if (!ciOn() || !GH || isOffline()) return;
     for (const r of [...repos.values()]) {
       if (!r.branch) continue;
       const out = await runGh(['run', 'list', '--limit', '10', '--branch', r.branch, '--json', 'status,conclusion,workflowName,url,event'], r.root, 15000);
