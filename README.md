@@ -350,7 +350,7 @@ Then open <http://localhost:4310> (or <http://localhost:4310/?view=2d> for the 2
   a request that comes in after 2 minutes without a key or mouse on the Mac waits for the phone instead (up to 10
   minutes), and the phone gets a push right away: the approval, Claude's question or its plan, answered on the phone's
   Overview tab. A key or the mouse on the Mac hands it back to Claude Code's own prompt within a few seconds. Installed
-  before this: run `my-office install` once so the hooks may wait that long (they stop at 45 s otherwise). A request a page
+  before this: run `my-station install` once so the hooks may wait that long (they stop at 45 s otherwise). A request a page
   was holding (its 45 s up, or the page put away) also stays for the phone while nobody touches the Mac, instead of
   going to an IDE nobody is in front of; one that did go back tells the phone when and why, and each one is written to
   the actions log.
@@ -362,7 +362,7 @@ Then open <http://localhost:4310> (or <http://localhost:4310/?view=2d> for the 2
   (Claude reads it with its next step; once its turn is over, the hint carries the conversation on), and your phone
   gets a notification. It also points out compaction after compaction and spending for 10 minutes with no file edited,
   without blocking anything. Anything you type to the session forgives it. Settings → More: on or off, after how many
-  failures, after how many minutes. Older installs: run `my-office install` once more to add the hook.
+  failures, after how many minutes. Older installs: run `my-station install` once more to add the hook.
 - **Two sessions on one file, a port someone holds**: when a session is about to edit a file another session edited in
   the last 20 minutes, its Claude is told first (read it again, don't overwrite the other's changes, ask if the work
   clashes) and the team chat says so. When a command can't have its port (`EADDRINUSE`, "Port 3000 is in use"), the
@@ -372,12 +372,12 @@ Then open <http://localhost:4310> (or <http://localhost:4310/?view=2d> for the 2
   always keep in mind ("commit messages in Vietnamese", "never push without asking"). When Claude Code compacts a long
   conversation, what you said along the way can be summed up away; right after each compaction the office says the
   pinned notes again (the `SessionStart` hook, source `compact`), and the team chat says so. Kept by conversation in
-  `data/pins.json`, 12 at most. Older installs: run `my-office install` once more to add the hook.
+  `data/pins.json`, 12 at most. Older installs: run `my-station install` once more to add the hook.
 - **Calls auto mode refused**: when auto mode refuses a call (Claude Code's `PermissionDenied` hook), the team chat gets a
   card: who, the command, the reason auto mode gave. While an office page is open, Claude Code waits up to 40 s for
   **Let Claude retry** (Claude is told it may try again; the call goes through auto mode again) or **Keep it refused**;
   otherwise the refusal stands at once and the card keeps it on record. **Copy command** to run it yourself. Phones
-  answer only when the Mac lets them approve. Older installs: run `my-office install` once more to add the hook.
+  answer only when the Mac lets them approve. Older installs: run `my-station install` once more to add the hook.
 - **Undo the last turn**: a resting session's drawer has **↶ Undo last turn**: the files Claude changed with its file
   tools (Edit, Write…) in its last turn, put back as they were before it, a file it created removed. The office keeps
   its own copies (the stuck-loop hook, which runs before every call, copies a file the first time a turn touches it,
@@ -413,13 +413,13 @@ Then open <http://localhost:4310> (or <http://localhost:4310/?view=2d> for the 2
   (`CLAUDE_CODE_SUBAGENT_MODEL_FORCE`). "Ask Claude to split big tasks among subagents" adds a short note to
   `~/.claude/CLAUDE.md`, taken out again when off. Written to `~/.claude/settings.json` (`model`,
   `env.CLAUDE_CODE_SUBAGENT_MODEL`); the other accounts share it by a link. Sessions started from then on use it.
-- **My Office in the Mac's menu bar**: `install` also builds a small menu bar app (the building icon by the clock; it
+- **My Station in the Mac's menu bar**: `install` also builds a small menu bar app (the building icon by the clock; it
   needs Xcode's command line tools): the number of sessions waiting for you, or at work, coloured when a plan's limit
   runs low; a click (or ⌃⌥O from any app) opens the same small panel as the editor's, a right-click opens the office;
   a notification when a session starts waiting for you or finishes. In the panel: ↑ ↓ pick a session, Enter brings
   its window up, Y / N answer the first request to approve, Esc closes it. The office starts it with itself.
   `--no-menubar` leaves it out.
-- **My Office in the editor's side bar**: `install` also adds a small panel to each editor on the computer (Antigravity,
+- **My Station in the editor's side bar**: `install` also adds a small panel to each editor on the computer (Antigravity,
   VS Code, Cursor, Windsurf…: its icon in the activity bar): who is working, who waits for you with "Allow / Deny" right
   there, each tool's limit left; click a session to bring its window forward. It is the office's light page `/panel`
   (no 3D), so it costs next to nothing; `--no-panel` leaves the editors alone, `uninstall` takes it out.
@@ -500,7 +500,7 @@ Then open <http://localhost:4310> (or <http://localhost:4310/?view=2d> for the 2
   text only, 20 an hour; it uses a little of your plan), with Undo. Off in Settings → More → Group chat.
 - **Notifications on your phone** (Web Push, from `server/push.mjs` with nothing but `node:crypto`; shown by
   `public/sw.js`): Claude's answers, and an approval a phone's work needs while no office page is open, even with the
-  phone locked. Turned on on each phone (⚙ → More → 📱) over the https address; on an iPhone, add My Office to the home
+  phone locked. Turned on on each phone (⚙ → More → 📱) over the https address; on an iPhone, add My Station to the home
   screen first (Share → Add to Home Screen: it becomes an app, full screen, with its icon). The Mac's phone window counts
   the phones and sends a test. Subscriptions are posted only to the browsers' own push services.
 - **History vault**: Claude Code deletes a conversation's transcript after 30 days (`cleanupPeriodDays`). The office
@@ -651,4 +651,4 @@ request.
 
 ## Licence
 
-[MIT](LICENSE). The brand names and logos above stay their owners' trademarks; My Office is not affiliated with any of them.
+[MIT](LICENSE). The brand names and logos above stay their owners' trademarks; My Station is not affiliated with any of them.
