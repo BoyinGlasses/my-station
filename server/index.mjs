@@ -506,8 +506,21 @@ function onHook(p) {
   next.then(clean, clean);
   return next;
 }
+function foldForkSession(sid, t) {
+  if (!sid || !t?.from?.id) return null;
+  const parent = [...sessions.values()].find((x) => x.id === t.from.id) || null;
+  if (!parent) return null;
+  const strayKey = 's' + sid, stray = sessions.get(strayKey);
+  if (stray && stray !== parent && !stray.fromFile) {
+    if (stray.endTimer) { clearTimeout(stray.endTimer); stray.endTimer = 0; }
+    if (stray.lastPrompt && !parent.lastPrompt) parent.lastPrompt = stray.lastPrompt;
+    for (const x of pending.values()) if (x.sess === stray.id) x.sess = parent.id;
+    dropSession(strayKey, stray);
+  }
+  return parent;
+}
 async function applyHook(p) {
-  const managed = tasks.of(p.session_id) || (p.office_task ? tasks.get(p.office_task) : null);
+  let managed = tasks.of(p.session_id) || (p.office_task ? tasks.get(p.office_task) : null);
   if (managed?.bin.protocol && `${managed.agent}:${managed.sid}` === p.session_id && p.office_task !== managed.id) return;
   lastHookAt = Date.now();
   agentHookAt.set(p.agent || 'claude', lastHookAt);
@@ -515,13 +528,18 @@ async function applyHook(p) {
   if (!ev || !sid) return;
   const loopSig = !p.agent || p.agent === 'claude' ? loops.onEvent(p) : null;   // Claude's synchronous loop hook uses the native session id.
   rollDay();
-  const forkParent = managed?.from?.id ? [...sessions.values()].find((x) => x.id === managed.from.id) : null;
+  let forkParent = foldForkSession(sid, managed);
   if (managed?.sid && managed.from?.orig) {
     const th = threads.get(managed.from.orig);
     if (th && !th.sid) th.sid = managed.sid;
   }
   let s = forkParent || bySid(sid);
-  if (!s) { await scanSessions(); s = bySid(sid); }
+  if (!s) {
+    await scanSessions();
+    managed ||= tasks.of(sid) || (p.office_task ? tasks.get(p.office_task) : null);
+    forkParent ||= foldForkSession(sid, managed);
+    s = forkParent || bySid(sid);
+  }
   if (!s) {
     const key = 's' + sid;
     s = newSession(key);
@@ -1031,7 +1049,12 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === 'POST' && url.pathname === '/hook/bind') {   // a session the office started, saying which it is and where its inbox is (server/bg-sessions.mjs)
     if (!isLoopback(req) || req.headers.origin) { res.writeHead(403).end(); return; }
-    readJson(req, 200_000).then((p) => { tasks.bind({ job: String(req.headers['x-office-job'] || ''), task: url.searchParams.get('task') || '', sid: String(p?.session_id || ''), inbox: String(req.headers['x-office-inbox'] || '') }); res.writeHead(200).end('{}'); }).catch(() => { try { res.writeHead(200).end('{}'); } catch { /* gone */ } });
+    readJson(req, 200_000).then((p) => {
+      const sid = String(p?.session_id || '');
+      const bound = tasks.bind({ job: String(req.headers['x-office-job'] || ''), task: url.searchParams.get('task') || '', sid, inbox: String(req.headers['x-office-inbox'] || '') });
+      if (bound) foldForkSession(sid, bound);
+      res.writeHead(200).end('{}');
+    }).catch(() => { try { res.writeHead(200).end('{}'); } catch { /* gone */ } });
     return;
   }
   if (req.method === 'POST' && url.pathname === '/hook/status') {
