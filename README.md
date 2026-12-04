@@ -423,22 +423,16 @@ Then open <http://localhost:4310> (or <http://localhost:4310/?view=2d> for the 2
   VS Code, Cursor, Windsurf…: its icon in the activity bar): who is working, who waits for you with "Allow / Deny" right
   there, each tool's limit left; click a session to bring its window forward. It is the office's light page `/panel`
   (no 3D), so it costs next to nothing; `--no-panel` leaves the editors alone, `uninstall` takes it out.
-- **Codex and Antigravity accounts too**: the plan card has a tab for each beside Claude's (as the phone window's two ways
-  in), each with the account in use's tightest limit and a dot coloured like the bars; only the picked tool's accounts show. **Codex**: the account
+- **Codex accounts and Antigravity quota**: the plan card has a tab for each beside Claude's (as the phone window's two ways
+  in), each with the tightest limit and a dot coloured like the bars; only the picked tool's details show. **Codex**: the account
   Codex is signed in with shows by itself, with its 5-hour and weekly usage (read by Codex's own `codex app-server`);
   "Add a Codex account" opens the ChatGPT sign-in page without signing the current one out; "Use" puts that account's
   sign-in into `~/.codex/auth.json` (the one there saved first: Codex rotates refresh tokens). A codex started after
-  that uses it; the Codex panel in an editor keeps the old one until you reload the window, and the card says so.
-  **Antigravity IDE**: each account with its quota per model family (the model picked in the agent panel first), as
-  the IDE saved it in its state database (read with `sqlite3`, read-only). The IDE reads its account only as it starts,
-  so with it open a switch waits for a quiet moment: when you close it, or while you are away (10 minutes without a key
-  or the mouse, or a locked screen) with no Claude session in it at work and its own agent idle, the office closes and
-  reopens it behind the app you had in front, every window, tab, unsaved file and Claude conversation back as it was
-  (on a Mac; `OFFICE_AG_AWAY_MIN` sets the minutes). You can also have it done now. Adding one takes the IDE's sign-in
-  out (kept, not signed out) and opens it to sign in again. With "Switch by itself when one runs out" on, both move to
-  the next account with room; Antigravity already at 90% used, so the switch is done before you run out. The sign-ins
-  stay in the office's own data folder (`data/codex`, `data/antigravity`, readable by you only). `OFFICE_AI_ACCOUNTS=0`
-  turns both off.
+  that uses it; the Codex panel in an editor keeps the old one until you reload the window, and the card says so. With
+  "Switch by itself when one runs out" on, Codex moves to the next account with room; sign-ins stay in `data/codex`
+  (readable by you only). **Antigravity**: read-only quota per model family powered by the official `agy usage --json`
+  CLI on Windows, macOS, and Linux (no IDE database reads or restarts; manage accounts directly in Antigravity).
+  `STATION_AI_ACCOUNTS=0` (`OFFICE_AI_ACCOUNTS=0` fallback) turns both off.
 - **The Mac pill** opens RAM, swap, CPU and disk. It says why the Mac is slow (memory spilled to disk, who holds the
   most) with one button to close every idle Claude session, and suggests the rest: stop a forgotten dev server, quit a
   heavy app, clear caches. Idle sessions can also be closed on a timer (off by default). Every action is checked first
