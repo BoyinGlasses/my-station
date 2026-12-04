@@ -42,9 +42,18 @@ export const isSocket = (p) => process.platform === 'win32' ? /^\\\\[.?]\\pipe\\
     there is to know), false if it couldn't be. */
 export function deliver(inbox, text, { timeout = 3000 } = {}) {
   return new Promise((resolve) => {
-    let done = false; const end = (ok) => { if (!done) { done = true; clearTimeout(t); try { sock.destroy(); } catch { /* gone */ } resolve(ok); } };
-    const sock = net.createConnection(inbox, () => sock.end(steerLine(text), () => end(true)));
-    const t = setTimeout(() => end(false), timeout);
-    sock.on('error', () => end(false));
+    let done = false, sent = false;
+    const end = (ok, destroy = false) => {
+      if (done) return;
+      done = true; clearTimeout(t);
+      if (destroy) { try { sock.destroy(); } catch { /* gone */ } }
+      resolve(ok);
+    };
+    const sock = net.createConnection(inbox, () => {
+      sock.end(steerLine(text), () => { sent = true; if (process.platform !== 'win32') end(true, true); });
+    });
+    const t = setTimeout(() => end(sent, true), timeout);
+    sock.on('close', () => end(sent));
+    sock.on('error', () => end(sent, true));
   });
 }

@@ -53,12 +53,16 @@ export function bgSettings({ port, win = false, send = '' }) {
     : `curl -s -m 2 -o /dev/null -H 'Content-Type: application/json' -H "X-Office-Job: \${CLAUDE_JOB_DIR##*/}" -H "X-Office-Inbox: \$CLAUDE_CODE_MESSAGING_SOCKET" --data-binary @- ${url('/hook/bind')} || true`;
   const wait = (route) => (win ? `${send} ${url(route)} --wait ${HOLD_S}`
     : `curl -s --max-time ${HOLD_S} -H 'Content-Type: application/json' --data-binary @- '${url(route)}' || true`);
+  const ev = win ? `${send} ${url('/event')} --async --job`
+    : `curl -s -m 2 -o /dev/null -H 'Content-Type: application/json' -H "X-Office-Job: \${CLAUDE_JOB_DIR##*/}" --data-binary @- ${url('/event')} || true`;
   return JSON.stringify({
     worktree: { bgIsolation: 'none' },
     hooks: {
       SessionStart: [{ hooks: [{ type: 'command', command: bind, timeout: 5 }] }],
       PermissionRequest: [{ hooks: [{ type: 'command', command: wait('/hook/permission?long=1'), timeout: HOLD_S + 10 }] }],
       PreToolUse: [{ matcher: 'AskUserQuestion|ExitPlanMode', hooks: [{ type: 'command', command: wait('/hook/question?long=1'), timeout: HOLD_S + 10 }] }],
+      Stop: [{ hooks: [{ type: 'command', command: ev, timeout: 5, async: true }] }],
+      StopFailure: [{ hooks: [{ type: 'command', command: ev, timeout: 5, async: true }] }],
     },
   });
 }

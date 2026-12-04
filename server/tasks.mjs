@@ -27,6 +27,16 @@ export function createTasks({ dataDir, claude, codex = () => null, opencode = ()
   const running = new Map(), recent = [];   // id -> task; when the last ones started (the hourly cap)
   const binds = new Map();   // a background session's short id -> { sid, inbox }, told before its task knew the short id
   const imgDir = path.join(dataDir, 'task-images');
+  const pruneImages = () => {
+    try {
+      const cutoff = Date.now() - 24 * 3600e3;
+      for (const f of fs.readdirSync(imgDir)) {
+        const p = path.join(imgDir, f);
+        try { if (fs.statSync(p).mtimeMs < cutoff) fs.unlinkSync(p); } catch { /* gone */ }
+      }
+    } catch { /* no task-images yet */ }
+  };
+  pruneImages();
   const pub = (t) => ({ id: t.id, agent: t.agent, dir: t.dir, text: redact(t.text).slice(0, 200), at: t.at, from: t.from || null, sid: t.sid || null, mode: t.mode, job: t.job || null });
   /** { dir, text, images: [data URLs], from: { sid, name, fork } | null } -> { ok, task } or { ok: false, code } */
   function start({ dir, text, model = '', images = [], from = null, env: extra = null, system = '', stopAfter = false }) {
@@ -49,6 +59,7 @@ export function createTasks({ dataDir, claude, codex = () => null, opencode = ()
       const f = path.join(imgDir, `${id}-${i + 1}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`);
       fs.writeFileSync(f, Buffer.from(m[2], 'base64'), { mode: 0o600 }); files.push(f);
     }
+    if (files.length) pruneImages();
     // the photos by their paths: Claude Code reads them with its Read tool
     const prompt = files.length ? `${text}\n\n${files.length > 1 ? 'Attached images' : 'Attached image'} (read ${files.length > 1 ? 'them' : 'it'}):\n${files.join('\n')}` : text;
     const e = { ...bin.env, ...env(), ...extra }; for (const k of Object.keys(e)) if (e[k] == null) delete e[k];   // (extra: the conversation's own account; null unsets)
@@ -63,11 +74,12 @@ export function createTasks({ dataDir, claude, codex = () => null, opencode = ()
     return { ok: true, task: pub(t) };
   }
   function runPrint(t) {
-    const { from, system, agent, model, prompt } = t;
+    const { from, system, agent, files, model, prompt } = t;
     const modelArgs = model ? ['--model', model] : [];
+    const imgArgs = files?.length ? ['--add-dir', imgDir] : [];
     const set = agent === 'claude' ? printSettings?.(t) : null;
     // (from.fork false: carry on that very conversation, one this office started for you, instead of a branch of it)
-    const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', ...modelArgs, ...(from?.sid ? ['--resume', from.sid, ...(from.fork === false ? [] : ['--fork-session'])] : []), ...(system ? ['--append-system-prompt', system] : []), ...(set ? ['--settings', set] : [])];
+    const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', ...modelArgs, ...imgArgs, ...(from?.sid ? ['--resume', from.sid, ...(from.fork === false ? [] : ['--fork-session'])] : []), ...(system ? ['--append-system-prompt', system] : []), ...(set ? ['--settings', set] : [])];
     let proc;
     try { proc = spawn(t.bin.file, [...(t.bin.args || []), ...args], { cwd: t.dir, env: t.env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true }); }
     catch { return false; }
@@ -126,7 +138,7 @@ export function createTasks({ dataDir, claude, codex = () => null, opencode = ()
       // (resting: stopped first, or a second one would be a copy; at work, someone on the Mac: never stopped, a copy it is)
       if (row?.id) { keeps = true; if (row.pid && row.state !== 'working' && row.status !== 'busy') await bg.stop(t.bin, row.id, t.env).catch(() => false); }
     }
-    const args = ['--bg', ...(t.model ? ['--model', t.model] : []), ...(t.from?.sid ? ['--resume', t.from.sid] : []),
+    const args = ['--bg', ...(t.model ? ['--model', t.model] : []), ...(t.files?.length ? ['--add-dir', imgDir] : []), ...(t.from?.sid ? ['--resume', t.from.sid] : []),
       ...(keeps ? [] : ['--settings', bg.settings(), ...(t.system ? ['--append-system-prompt', t.system] : [])]), '--', t.prompt];   // (--: words that start with "-" stay words)
     const r = await bg.run(t.bin, args, { cwd: t.dir, env: t.env, timeout: 150_000 });   // (a first start of its service may take a while)
     const got = r.code === 0 && parseBackgrounded(r.out);

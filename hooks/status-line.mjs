@@ -11,7 +11,8 @@ import { createPrefs } from '../server/prefs.mjs';
 import { dataDir } from '../server/data-dir.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PORT = Number(process.env.OFFICE_PORT || 4310);
+const portIdx = process.argv.indexOf('--port');
+const PORT = Number((portIdx >= 0 ? process.argv[portIdx + 1] : 0) || process.env.STATION_PORT || process.env.OFFICE_PORT || 4310);
 
 const chunks = [];
 for await (const c of process.stdin) chunks.push(c);
