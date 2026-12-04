@@ -103,8 +103,8 @@ export function runAgent(t, { onEvent, onStep, onPermission, onDone }) {
           ? (isExec ? { ...rawInput, command: call.title } : isEdit ? { ...rawInput, file_path: call.title } : Object.keys(rawInput).length ? rawInput : { command: call.title })
           : rawInput;
         const tool = normalizeTool(t.agent, isExec ? 'Bash' : isEdit ? 'Edit' : call.title, input);
-        const allow = p.options?.find((o) => o.kind === 'allow_once' || o.kind === 'allow');
-        const deny = p.options?.find((o) => o.kind === 'reject_once' || o.kind === 'reject');
+        const allow = p.options?.find((o) => o.kind === 'allow_once') || p.options?.find((o) => o.kind === 'allow');
+        const deny = p.options?.find((o) => o.kind === 'reject_once') || p.options?.find((o) => o.kind === 'reject');
         const yes = allow && await onPermission?.(t, { tool: tool.name, input: tool.input });
         const choice = yes && !t.stopped ? allow : deny;
         return { outcome: choice ? { outcome: 'selected', optionId: choice.optionId } : { outcome: 'cancelled' } };
