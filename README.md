@@ -1,67 +1,68 @@
-# My Office
+# My Station
 
 [![CI](https://github.com/BoyinGlasses/my-station/actions/workflows/ci.yml/badge.svg)](https://github.com/BoyinGlasses/my-station/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 English · [Tiếng Việt](README.vi.md)
 
-A 3D office where your coding agent sessions (Claude Code, Codex, OpenCode, Antigravity) come to work. Each session is a character at a desk:
+A 3D AI office and local control center for **4 coding agent harnesses** — **Claude Code**, **Codex**, **OpenCode**, and **Antigravity** — on Windows, macOS, and Linux. Watch every session work in 3D or 2D, answer approvals/questions from desktop or phone, track quotas, and assign tasks with searchable model selection.
 
-- it walks to the library to read files;
-- it types at its desk while it edits;
-- it goes to the server room to run commands;
-- it launches a rocket when you deploy.
+![My Station: the company floor with multi-agent sessions at work](docs/media/demo.gif)
 
-The office also looks after your machine: RAM per session, forgotten dev servers, one-click cleanup.
+**Try it before you install anything.** The mixed 4-agent demo needs no CLI or API key: run `npm run dev` and
+open <http://localhost:4310/?demo>. Or try it online: <https://boyinglasses.github.io/my-station/>.
 
-![My Office: the company floor with sessions at work](docs/media/demo.gif)
+> My Station is an independent community project built on [khanh020905/my-office](https://github.com/khanh020905/my-office) (MIT License). It is not made by, endorsed by, or affiliated with Anthropic, OpenAI, or Google.
 
-**Try it before you install anything.** The demo has made-up projects and needs no Claude Code: run `npm run dev` and
-open <http://localhost:4310/?demo>. Or try it online, nothing to install: <https://boyinglasses.github.io/my-station/>
-(a static build of the same demo, published by `.github/workflows/pages.yml`).
+## Quick start (v1.0)
 
-**Questions or ideas?** Ask in [Discussions → Q&A](https://github.com/BoyinGlasses/my-station/discussions/categories/q-a), suggest something in
-[Ideas](https://github.com/BoyinGlasses/my-station/discussions/categories/ideas), or show your office in [Show and tell](https://github.com/BoyinGlasses/my-station/discussions/categories/show-and-tell).
+Requires **Node.js 20.9+** and at least one supported coding CLI (Claude Code, Codex, OpenCode, or Antigravity).
 
-> My Station is a community project built on [khanh020905/my-office](https://github.com/khanh020905/my-office) (MIT License). It is not made by, endorsed by or affiliated with Anthropic.
+```bash
+# 1-command install via npm (auto-detects installed CLIs and installs matching bridges)
+npx my-station install --all
+npx my-station
+```
 
-## Quick start
+Or install globally (`my-station` command, persistent data in `~/.my-station`):
 
-You need Node.js 20.9 or newer and a supported coding agent, on macOS, Linux or Windows. For Codex, Antigravity and OpenCode, see [multi-agent setup and current capabilities](docs/multi-agent.md). The machine panel (RAM, CPU, disk, dev
-servers, cleanup) reads each system its own way; opening a session's IDE window and quitting apps are macOS only.
+```bash
+npm install -g my-station
+my-station install --all --service
+my-station doctor --all
+```
+
+From a source checkout (data kept locally in `data/`):
 
 ```bash
 git clone https://github.com/BoyinGlasses/my-station.git && cd my-station
 npm install
 npm run build
-node bin/cli.mjs install --service   # adds hooks and runs the office at login
-node bin/cli.mjs doctor              # checks Node, the server, every hook and the background service
+node bin/cli.mjs install --all --service
+node bin/cli.mjs doctor --all
 ```
 
-Then open <http://localhost:4310>. To install the CLI globally from this checkout (`my-station` and `my-office` commands, with persistent data in `~/.my-office`):
-
-```bash
-npm link   # or: npm install -g .
-my-station install --service
-my-station doctor
-```
-
-> Upstream `claude-my-office` on npm does not include My Station's multi-agent or Windows updates — install from this repository instead.
-
-- `install` backs up `settings.json` before changing it and only adds My Office's own hooks. Running it again adds
-  nothing twice.
-- To remove everything: `my-office uninstall` (from the source: `node bin/cli.mjs uninstall`).
+Then open <http://localhost:4310> (or <http://localhost:4310/?view=2d> for the 2D Control Center with the 4-Harness Setup Checklist and Attention Queue). See [docs/multi-agent.md](docs/multi-agent.md) for per-harness protocol capabilities.
 
 | Command | What it does |
 | --- | --- |
-| `install [--service] [--lan] [--no-approve] [--no-status] [--no-otel] [--no-otel-names]` | Adds three kinds of hooks: event hooks, approval hooks, and a status line that reports your plan's usage. Your own status line keeps running inside it. It also turns on Claude Code's own usage numbers (OpenTelemetry) for "What eats your plan", unless you already send them somewhere: see below. `--service` runs the office in the background from login: launchd on macOS, a systemd user service on Linux, the Startup folder on Windows (no admin needed). `--lan` lets a phone on the same Wi-Fi watch. `--no-approve` leaves out the approval hooks. `--no-status` leaves your status line alone. `--no-otel` leaves telemetry off; `--no-otel-names` keeps the names of your own MCP servers, skills and agents hidden ("custom"). |
-| `uninstall` | Removes every My Office hook, the telemetry settings install added, and the background service, and keeps the rest of `settings.json`. |
-| `doctor` | Checks each step and says what is missing and how to fix it. |
-| `start [--lan]` | Runs the server in this terminal (no launchd). |
-| `pin [--new]` | Shows the phone PIN; `--new` changes it and signs every phone out. |
+| `my-station install --all [--service] [--lan]` | Detects Claude Code, Codex, OpenCode, and Antigravity CLIs and wires each matching bridge without touching unrelated hooks/plugins. `--service` runs at login (launchd / systemd / Windows Startup, no admin needed). |
+| `my-station install --agent <claude\|codex\|opencode\|antigravity>` | Installs or repairs a single harness bridge (backs up existing settings first). |
+| `my-station uninstall [--all \| --agent <name>]` | Removes only My Station's own hooks/plugins; keeps shared service/panel while other bridges remain. |
+| `my-station doctor [--all \| --agent <name>]` | Checks CLI detection, bridge files, and server status (works offline even when port 4310 is stopped). |
+| `my-station start [--lan]` | Starts the local Web server (`STATION_PORT` / `OFFICE_PORT`, default `4310`). |
+| `my-station pin [--new]` | Displays or rotates the 6-digit phone access PIN. |
 
-- Restart after changing the code: `launchctl kickstart -k gui/$(id -u)/com.my-office` (macOS) or
-  `systemctl --user restart my-office` (Linux). `my-office doctor` prints the right command for your system.
-- Logs: `tail -f ~/.my-office/server.log` (from the source: `data/server.log`).
+## Security & Privacy
+
+- **Local-first by default:** Binds to `127.0.0.1:4310` only unless you explicitly pass `--lan` or start a Cloudflare tunnel.
+- **Zero credential copying:** Each harness keeps its own auth/provider configuration. My Station never stores API keys or rewrites provider URLs.
+- **Privacy-safe defaults:** Third-party summary translation (`translate.googleapis.com`) is **OFF by default** (opt-in under **Settings → More**). Toggle **Offline / Privacy mode** to cut all outbound connections (translate, Open-Meteo weather, Cloudflare tunnel, Web Push).
+- **Risky command guardrails:** Shell approval requests matching destructive patterns (`rm -rf`, `git push --force`, PowerShell `Remove-Item`/`rd -r`/`del -r`, piped remote scripts, `sudo`, etc.) require double confirmation on desktop and are strictly **deny-only** from phones.
+- **Automatic attachment hygiene:** Screenshots attached to tasks (`data/task-images/`) are stored with `0600` permissions and pruned automatically after 24 hours.
+- **Secret redaction:** Tokens, keys, and credentials are redacted before writing chat logs, agent histories, or activity feeds.
+
+- Restart background service: `launchctl kickstart -k gui/$(id -u)/com.my-station` (macOS) or `systemctl --user restart my-station` (Linux).
+- Logs: `tail -f ~/.my-station/server.log` (source checkout: `data/server.log`).
 
 ## What's inside
 

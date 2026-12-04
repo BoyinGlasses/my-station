@@ -1,54 +1,66 @@
-# My Office
+# My Station
 
 [![CI](https://github.com/BoyinGlasses/my-station/actions/workflows/ci.yml/badge.svg)](https://github.com/BoyinGlasses/my-station/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 [English](README.md) · Tiếng Việt
 
-![My Office: tầng công ty với các phiên đang làm việc](docs/media/demo.gif)
+![My Station: tầng công ty với 4 agent đang làm việc](docs/media/demo.gif)
 
-Văn phòng chibi 3D cho thấy các session Claude Code đang làm gì, kèm bảng "Máy Mac" để xem RAM, CPU, ổ đĩa và giải phóng.
+Văn phòng AI 3D & trung tâm điều phối cục bộ cho **4 coding agent** — **Claude Code**, **Codex**, **OpenCode** và **Antigravity** — trên Windows, macOS và Linux. Theo dõi phiên làm việc (3D hoặc 2D Control Center), duyệt quyền từ máy tính/điện thoại, xem hạn mức gói, và giao việc chọn model có tìm kiếm.
 
-Xem [hướng dẫn cài và giới hạn hiện tại](docs/multi-agent.md) cho Codex, Antigravity và OpenCode. Mỗi agent tiếp tục dùng provider và thông tin đăng nhập riêng.
+Mở: http://localhost:4310 · Xem thử Demo 4 agent: http://localhost:4310/?demo · Bản online: https://boyinglasses.github.io/my-station/vi/
 
-Mở: http://localhost:4310 · Xem thử không cần Claude Code: http://localhost:4310/?demo · Xem online, không cần cài: https://boyinglasses.github.io/my-station/vi/
+> My Station phát triển trên nền [khanh020905/my-office](https://github.com/khanh020905/my-office) (giấy phép MIT), độc lập với Anthropic, OpenAI và Google.
 
-**Có câu hỏi hay ý tưởng?** Hỏi ở [Discussions → Q&A](https://github.com/BoyinGlasses/my-station/discussions/categories/q-a), góp ý ở [Ideas](https://github.com/BoyinGlasses/my-station/discussions/categories/ideas), hoặc khoe văn phòng của bạn ở [Show and tell](https://github.com/BoyinGlasses/my-station/discussions/categories/show-and-tell).
+## Cài đặt nhanh (v1.0)
 
-Chạy được trên macOS, Linux và Windows (bảng máy đọc từng hệ điều hành theo cách riêng; mở cửa sổ IDE và thoát app chỉ có trên macOS). Giao diện mặc định là tiếng Anh; đổi sang tiếng Việt trong **Cài đặt → Ngôn ngữ** (hoặc đặt `OFFICE_LANG=vi`).
+Cần **Node.js 20.9+** và ít nhất một CLI trong 4 harness (Claude Code, Codex, OpenCode, Antigravity).
 
-> My Station phát triển trên nền [khanh020905/my-office](https://github.com/khanh020905/my-office) (giấy phép MIT), không do Anthropic làm, bảo trợ hay liên kết.
+```bash
+# Cài 1 lệnh qua npm (tự quét CLI đang có trên máy và nối bridge tương ứng)
+npx my-station install --all
+npx my-station
+```
 
-## Cài
+Hoặc cài toàn cục (`my-station`, lưu dữ liệu bền vững tại `~/.my-station`):
+
+```bash
+npm install -g my-station
+my-station install --all --service
+my-station doctor --all
+```
+
+Từ mã nguồn (dữ liệu nằm tại `data/`):
 
 ```bash
 git clone https://github.com/BoyinGlasses/my-station.git && cd my-station
 npm install
 npm run build
-node bin/cli.mjs install --service   # thêm hook vào ~/.claude/settings.json + chạy nền khi đăng nhập
-node bin/cli.mjs doctor              # kiểm tra Node, server, đủ hook, dịch vụ nền
+node bin/cli.mjs install --all --service
+node bin/cli.mjs doctor --all
 ```
 
-Cài lệnh toàn cục từ mã nguồn này (`my-station` và `my-office`, giữ dữ liệu tại `~/.my-office`):
-
-```bash
-npm link   # hoặc: npm install -g .
-my-station install --service
-my-station doctor
-```
-
-> Gói `claude-my-office` gốc trên npm chưa có phần đa-agent và hỗ trợ Windows của My Station — hãy cài từ repo này.
-
-`install` sao lưu `settings.json` trước khi sửa và chỉ thêm hook của My Office (chạy lại không thêm trùng). Gỡ: `my-office uninstall` (cài từ mã nguồn: `node bin/cli.mjs uninstall`).
+Xem chi tiết năng lực từng harness tại [docs/multi-agent.md](docs/multi-agent.md).
 
 | Lệnh | Việc |
 | --- | --- |
-| `install [--service] [--lan] [--no-approve] [--no-status] [--no-otel] [--no-otel-names]` | Thêm 13 hook báo sự kiện, hook duyệt quyền, hook trả lời câu hỏi / duyệt kế hoạch, và status line báo hạn mức gói (status line cũ của bạn vẫn chạy bên trong). Bật luôn số liệu dùng của chính Claude Code (OpenTelemetry) cho "Cái gì đang ăn gói", trừ khi bạn đã gửi nó đi chỗ khác. `--service`: chạy nền bằng launchd. `--lan`: cho điện thoại cùng wifi xem. `--no-approve`: bỏ hai hook duyệt. `--no-status`: không đụng status line. `--no-otel`: không bật số liệu dùng; `--no-otel-names`: giữ ẩn tên MCP, skill, agent bạn tự thêm ("custom") |
-| `uninstall` | Gỡ mọi hook của My Office, phần cài đặt số liệu dùng do install thêm, và dịch vụ nền; giữ nguyên phần còn lại của `settings.json` |
-| `doctor` | Kiểm tra từng bước, nói rõ thiếu gì và lệnh sửa |
-| `start [--lan]` | Chạy server ở cửa sổ hiện tại (không dùng launchd) |
-| `pin [--new]` | Xem mã PIN điện thoại; `--new` đổi mã và đăng xuất mọi điện thoại |
+| `my-station install --all [--service] [--lan]` | Tự phát hiện CLI Claude Code, Codex, OpenCode, Antigravity đang có và cài bridge tương ứng (không đụng hook của công cụ khác). `--service` tự chạy nền khi đăng nhập. |
+| `my-station install --agent <claude\|codex\|opencode\|antigravity>` | Cài hoặc sửa bridge cho riêng 1 agent (tự sao lưu file cấu hình trước khi ghi). |
+| `my-station uninstall [--all \| --agent <name>]` | Gỡ sạch bridge của My Station; chỉ gỡ dịch vụ nền khi không còn agent nào khác dùng. |
+| `my-station doctor [--all \| --agent <name>]` | Kiểm tra CLI, file bridge và trạng thái server (chạy được cả khi server đang tắt). |
+| `my-station start [--lan]` | Chạy server cục bộ (cổng mặc định `4310`, đổi qua `STATION_PORT` / `OFFICE_PORT`). |
+| `my-station pin [--new]` | Xem hoặc đổi mã PIN 6 số cho điện thoại. |
 
-Khởi động lại sau khi sửa code: `launchctl kickstart -k gui/$(id -u)/com.my-office` · Log: `tail -f ~/.my-office/server.log` (cài từ mã nguồn: `data/server.log`)
+## Bảo mật & Quyền riêng tư
+
+- **Mặc định chỉ chạy cục bộ:** Chỉ lắng nghe `127.0.0.1:4310` trừ khi bật `--lan` hoặc mở tunnel.
+- **Không sao chép API key:** Mỗi CLI tự giữ credential và cấu hình provider riêng.
+- **Riêng tư an toàn mặc định:** Tự động dịch tóm tắt qua `translate.googleapis.com` **mặc định TẮT** (tự bật trong **Cài đặt → Khác**). Có nút **Chế độ Offline / Riêng tư** tắt toàn bộ kết nối ngoài (dịch, thời tiết, tunnel, push).
+- **Chặn lệnh nguy hiểm trên điện thoại:** Các lệnh nhạy cảm (`rm -rf`, `git push --force`, `Remove-Item`/`rd -r`/`del -r`, pipe script, `sudo`…) bắt buộc xác nhận 2 bước trên máy tính và chỉ cho phép **Từ chối** từ điện thoại.
+- **Tự dọn ảnh đính kèm:** Ảnh trong `data/task-images/` lưu quyền `0600` và tự xóa sau 24 giờ.
+- **Ẩn bí mật (redaction):** Token/key được che trước khi ghi log chat, lịch sử agent và activity feed.
+
+Khởi động lại dịch vụ nền: `launchctl kickstart -k gui/$(id -u)/com.my-station` (macOS) · `systemctl --user restart my-station` (Linux) · Log: `tail -f ~/.my-station/server.log` (mã nguồn: `data/server.log`).
 
 ## Có gì
 
