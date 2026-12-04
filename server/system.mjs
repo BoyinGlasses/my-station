@@ -308,7 +308,7 @@ export async function sysSnapshot({ open = false } = {}) {
   return building;
 }
 // OFFICE_SYS_TRACE=1: each step of a reading and how long it took, on stderr (scripts/smoke.mjs prints it when a reading hangs)
-const TRACE = process.env.OFFICE_SYS_TRACE === '1';
+const TRACE = (process.env.STATION_SYS_TRACE ?? process.env.OFFICE_SYS_TRACE) === '1';
 const traced = (name, p, t0) => (TRACE ? Promise.resolve(p).then((v) => { console.error(`sys ${name} ${Date.now() - t0} ms`); return v; }) : p);
 async function buildSnapshot(open = true) {
   const t0 = Date.now(); if (TRACE) console.error('sys reading starts');
