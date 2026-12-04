@@ -303,7 +303,8 @@ async function uninstallAntigravity({ file = SETTINGS } = {}) {
   console.log('Antigravity: station hooks removed if present.');
 }
 const OPEN_CODE_IMPORT = `import { createOfficePlugin, createOpenCode2Plugin } from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'hooks', 'opencode.mjs')).href)};\n`;
-const officePlugin = (text) => text.startsWith(OPEN_CODE_IMPORT) && /^export default (?:process\.env\.OFFICE_OPENCODE_V1 === '1' \? createOfficePlugin\(\d+\) : createOpenCode2Plugin\(\d+\)|create(?:Office|OpenCode2)Plugin\(\d+\));\n$/.test(text.slice(OPEN_CODE_IMPORT.length));
+const OFFICE_PLUGIN_RE = /^import \{[^}\r\n]*create(?:Office|OpenCode2)Plugin[^}\r\n]*\} from ['"][^'"\r\n]*hooks\/opencode\.mjs['"];\r?\nexport default (?:process\.env\.(?:STATION|OFFICE)_OPENCODE_V1 === '1' \? createOfficePlugin\(\d+\) : createOpenCode2Plugin\(\d+\)|create(?:Office|OpenCode2)Plugin\(\d+\));\r?\n$/;
+const officePlugin = (text) => typeof text === 'string' && OFFICE_PLUGIN_RE.test(text);
 async function installOpenCode({ skipFinish = false, file = SETTINGS } = {}) {
   await fsp.mkdir(path.dirname(file), { recursive: true });
   const bin = openCodeCommand();
@@ -400,7 +401,9 @@ function unwrapEditors() {
 }
 async function isAgentBridgeInstalled(agent, file = settingsFor(agent)) {
   if (agent === 'opencode') {
-    try { return officePlugin(await fsp.readFile(file, 'utf8')); } catch { return false; }
+    const files = path.basename(file) === 'my-station.js' ? [file, path.join(path.dirname(file), 'my-office.js')] : [file];
+    for (const f of files) { try { if (officePlugin(await fsp.readFile(f, 'utf8'))) return true; } catch { /* none */ } }
+    return false;
   }
   const cfg = await readSettings(file).catch(() => ({}));
   if (agent === 'claude') return EVENTS.every((ev) => (cfg.hooks?.[ev] || []).some((e) => (e.hooks || []).some((h) => ours(h) && h.command.includes('/event'))));
