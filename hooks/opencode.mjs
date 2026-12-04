@@ -55,15 +55,33 @@ export const createOfficePlugin = (port = 4310) => async ({ directory }) => {
           if (tool) { tools.delete(key); await send(sid, event.type === 'session.tool.failed' ? 'PostToolUseFailure' : 'PostToolUse', { tool_name: tool.name, tool_input: tool.input }); }
           break;
         }
-        case 'session.text.ended':
-          if (sid && typeof p.text === 'string') replies.set(sid, p.text);
+        case 'session.text.delta': {
+          const chunk = typeof p.delta === 'string' ? p.delta : typeof p.text === 'string' ? p.text : '';
+          if (sid && chunk) replies.set(sid, `${replies.get(sid) || ''}${chunk}`.slice(-120_000));
           break;
+        }
+        case 'session.text.ended':
+          if (sid && typeof p.text === 'string' && p.text) replies.set(sid, p.text);
+          break;
+        case 'session.message.completed': case 'message.completed': {
+          const role = p.role || p.info?.role || p.message?.role;
+          const text = typeof p.text === 'string' ? p.text
+            : typeof p.content === 'string' ? p.content
+            : Array.isArray(p.parts) ? p.parts.filter((x) => x?.type === 'text' && x.text).map((x) => x.text).join('\n') : '';
+          if (sid && role === 'assistant' && text) replies.set(sid, text);
+          break;
+        }
         case 'session.idle': case 'session.status': {
           const status = event.type === 'session.idle' ? 'idle' : p.status?.type;
           if (sid && status && statuses.get(sid) !== status) {
             statuses.set(sid, status);
-            if (status === 'idle') { await send(sid, 'Stop', { last_assistant_message: replies.get(sid) }); replies.delete(sid); }
-            else if (status === 'busy') await send(sid, 'UserPromptSubmit');
+            if (status === 'idle') {
+              const fallback = typeof p.text === 'string' ? p.text : typeof p.output === 'string' ? p.output : '';
+              const msg = replies.get(sid) || fallback || undefined;
+              await send(sid, 'Stop', { ...(msg ? { last_assistant_message: msg } : {}) });
+              replies.delete(sid);
+            }
+            else if (status === 'busy') { replies.delete(sid); await send(sid, 'UserPromptSubmit'); }
           }
           break;
         }
@@ -88,32 +106,42 @@ export const createOfficePlugin = (port = 4310) => async ({ directory }) => {
 };
 
 export const createOpenCode2Plugin = (port = 4310) => ({
-  id: 'my-office',
+  id: 'my-station',
   setup: async (ctx) => {
     if (!ctx?.session?.hook || !ctx?.event?.subscribe) return;
     const hooks = await createOfficePlugin(port)({ directory: '' });
     const controller = new AbortController();
     const known = new Set();
-    const remember = async (sid) => {
-      if (!sid || known.has(sid) || typeof ctx.session.get !== 'function') return;
+    const dirOf = (obj) => obj?.location?.directory || obj?.directory || obj?.cwd || obj?.path?.cwd || '';
+    const recordDir = async (sid, dir) => {
+      if (!sid || !dir) return false;
+      known.add(sid); if (known.size > 1000) known.delete(known.values().next().value);
+      await hooks.event({ event: { type: 'session.updated', properties: { info: { id: sid, directory: dir } } } });
+      return true;
+    };
+    const remember = async (sid, hintObj = null) => {
+      if (!sid || known.has(sid)) return;
+      const hint = dirOf(hintObj);
+      if (hint) { await recordDir(sid, hint); return; }
+      if (typeof ctx.session.get !== 'function') return;
       try {
-        const info = await Promise.race([ctx.session.get({ sessionID: sid }), new Promise((resolve) => setTimeout(resolve, 300))]);
-        if (info?.location?.directory) {
-          known.add(sid); if (known.size > 1000) known.delete(known.values().next().value);
-          await hooks.event({ event: { type: 'session.updated', properties: { info: { id: sid, directory: info.location.directory } } } });
-        }
+        const info = await Promise.race([ctx.session.get({ sessionID: sid }), new Promise((resolve) => setTimeout(resolve, 1200))]);
+        const dir = dirOf(info);
+        if (dir) await recordDir(sid, dir);
       } catch { /* A missing session must not interrupt the agent. */ }
     };
-    const registration = await ctx.session.hook('prompt', async (properties) => { await remember(properties.sessionID); await hooks.event({ event: { type: 'session.next.prompt.admitted', properties } }); });
+    const registration = await ctx.session.hook('prompt', async (properties) => { await remember(properties.sessionID, properties); await hooks.event({ event: { type: 'session.next.prompt.admitted', properties } }); });
     const listening = (async () => {
       for await (const input of ctx.event.subscribe({ signal: controller.signal })) {
         const data = input.data || {};
         let type = input.type, properties = data;
+        const sid = data.sessionID || data.info?.id;
         if (type === 'session.created' || type === 'session.deleted') {
-          properties = { info: { ...data, id: data.sessionID, directory: data.location?.directory } };
-          if (type === 'session.created' && data.location?.directory) known.add(data.sessionID);
-          if (type === 'session.deleted') known.delete(data.sessionID);
-        } else await remember(data.sessionID);
+          const d = dirOf(data);
+          properties = { info: { ...data, id: sid, directory: d } };
+          if (type === 'session.created' && d) known.add(sid);
+          if (type === 'session.deleted') known.delete(sid);
+        } else await remember(sid, data);
         if (type === 'session.execution.started') { type = 'session.status'; properties = { ...data, status: { type: 'busy' } }; }
         else if (type === 'session.execution.succeeded') { type = 'session.status'; properties = { ...data, status: { type: 'idle' } }; }
         else if (type === 'session.execution.failed') { type = 'session.error'; properties = { ...data, error: data.error || data.reason || 'failed' }; }

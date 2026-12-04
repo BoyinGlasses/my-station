@@ -125,3 +125,34 @@ test('OpenCode 2 preserves execution success, failure and interruption semantics
     assert.equal(events[5].interrupted, true);
   } finally { release(); server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); }
 });
+
+test('OpenCode 2 captures streamed assistant replies and directory fallback on Stop', async () => {
+  const events = [];
+  const server = http.createServer((req, res) => { const chunks = []; req.on('data', (c) => chunks.push(c)); req.on('end', () => { events.push(JSON.parse(Buffer.concat(chunks))); res.end('{}'); }); });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  let release, done = new Promise((resolve) => { release = resolve; });
+  try {
+    const plugin = createOpenCode2Plugin(server.address().port);
+    const dispose = await plugin.setup({
+      session: {
+        get: async () => { await new Promise((r) => setTimeout(r, 400)); return { id: 's-v2', directory: '/slow-project' }; },
+        hook: async () => ({ dispose() {} }),
+      },
+      event: {
+        subscribe: async function* () {
+          yield { type: 'session.execution.started', data: { sessionID: 's-v2' } };
+          yield { type: 'session.text.delta', data: { sessionID: 's-v2', delta: 'Hello ' } };
+          yield { type: 'session.text.delta', data: { sessionID: 's-v2', delta: 'world!' } };
+          yield { type: 'session.text.ended', data: { sessionID: 's-v2' } };
+          yield { type: 'session.execution.succeeded', data: { sessionID: 's-v2' } };
+          await done;
+        },
+      },
+    });
+    for (let i = 0; i < 60 && events.length < 2; i++) await new Promise((r) => setTimeout(r, 30));
+    release(); await dispose();
+    assert.equal(events.at(-1).hook_event_name, 'Stop');
+    assert.equal(events.at(-1).cwd, '/slow-project');
+    assert.equal(events.at(-1).last_assistant_message, 'Hello world!');
+  } finally { release(); server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); }
+});
