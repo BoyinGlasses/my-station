@@ -350,21 +350,25 @@ async function installOpenCode({ skipFinish = false, file = SETTINGS } = {}) {
     major = Number(match[1]);
   }
   const text = `${OPEN_CODE_IMPORT}export default ${major < 2 ? 'createOfficePlugin' : 'createOpenCode2Plugin'}(${PORT});\n`;
+  let unchanged = false;
   try {
     const old = await fsp.readFile(file, 'utf8');
     if (!officePlugin(old)) throw new Error(`Refusing to overwrite existing plugin: ${file}`);
-    if (old === text) { console.log('OpenCode: plugin already installed.'); if (!skipFinish) await finishInstall(); return; }
-    await fsp.copyFile(file, `${file}.backup-${new Date().toISOString().replace(/[:.]/g, '-')}`);
-    await fsp.writeFile(file, text);
+    if (old === text) unchanged = true;
+    else {
+      await fsp.copyFile(file, `${file}.backup-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+      await fsp.writeFile(file, text);
+    }
   } catch (e) {
     if (e.code !== 'ENOENT') throw e;
     await fsp.writeFile(file, text, { flag: 'wx' });
   }
+  let migrated = false;
   if (path.basename(file) === 'my-station.js') {
     const legacy = path.join(path.dirname(file), 'my-office.js');
-    try { if (officePlugin(await fsp.readFile(legacy, 'utf8'))) await fsp.unlink(legacy); } catch { /* none */ }
+    try { if (officePlugin(await fsp.readFile(legacy, 'utf8'))) { await fsp.unlink(legacy); migrated = true; } } catch { /* none */ }
   }
-  console.log(`OpenCode: installed ${file}. Restart OpenCode to load it.`);
+  console.log(unchanged && !migrated ? 'OpenCode: plugin already installed.' : `OpenCode: installed ${file}. Restart OpenCode to load it.`);
   if (!skipFinish) await finishInstall();
 }
 async function uninstallOpenCode({ file = SETTINGS } = {}) {
