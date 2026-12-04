@@ -152,6 +152,13 @@ export function createApprovals({
     return bg?.hooked ? { skip: true } : {};
   }
 
+  const sessionOf = (sid, run) => {
+    const direct = bySid(sid);
+    if (direct) return direct;
+    const parentId = run?.from?.id || tasks.of(sid)?.from?.id;
+    return parentId ? [...sessions.values()].find((x) => x.id === parentId) || null : null;
+  };
+
   async function taskPermission(t, request) {
     const asking = request.kind === 'ask', qs = asking && Array.isArray(request.questions) ? request.questions.slice(0, 4) : [];
     if (asking && (!qs.length || qs.some((q) => typeof q.id !== 'string' || typeof q.question !== 'string'))) return {};
@@ -160,7 +167,7 @@ export function createApprovals({
     if (tool.name === 'Bash' && typeof tool.input.command !== 'string') return false;
     if (t.stopped || t.ended) return false;
     return new Promise((resolve) => {
-      const id = crypto.randomUUID(), now = Date.now(), s = bySid(`${t.agent}:${t.sid}`);
+      const id = crypto.randomUUID(), now = Date.now(), s = sessionOf(`${t.agent}:${t.sid}`, t);
       const entry = {
         id, agent: t.agent, task: t.id, sess: s?.id || null, name: t.from?.name || s?.name || t.agent,
         tool: tool.name, type: c.type, label: c.label, detail: permDetail({ tool_input: tool.input }),
@@ -194,7 +201,7 @@ export function createApprovals({
   async function onPermission(p, res, long = false, limit = HOLD_MS) {
     const lh = longHold(p, long); if (lh.skip) { res.writeHead(200).end(''); return; }
     const agent = p?.agent === 'codex' ? 'codex' : 'claude';
-    const matchesRun = (t) => (t.from?.agent || 'claude') === agent && (t.sid === p.session_id || t.from?.sid === p.session_id);
+    const matchesRun = (t) => (t.from?.agent || 'claude') === agent && (t.sid === p.session_id || (!t.from?.fork && !t.sid && t.from?.sid === p.session_id));
     const run = p?.session_id ? tasks.list().find(matchesRun) : null;
     // Office-owned Codex RPC runs already handle permissions natively via app-server; avoid duplicate hook cards.
     if (agent === 'codex' && run) { res.writeHead(200).end(''); return; }
@@ -203,7 +210,7 @@ export function createApprovals({
     const plan = long || headless ? { ms: headless ? Math.min(TASK_HOLD_MS, limit) : 0, by: null } : await holdNow(limit), hold = plan.ms, forPhone = plan.by === 'phone';
     if (!p || !p.session_id || ASK_TOOLS.has(p.tool_name) || (!hold && !ours && !long && !headless)) { res.writeHead(200).end(''); return; }
     const sid = agent === 'codex' ? `codex:${p.session_id}` : p.session_id;
-    let s = bySid(sid); if (!s) { await scanSessions(); s = bySid(sid); }
+    let s = sessionOf(sid, run); if (!s) { await scanSessions(); s = sessionOf(sid, run); }
     const tool = normalizeTool(agent, p.tool_name, p.tool_input);
     const c = await classifyVi(tool.name, tool.input);
     const suggestion = agent === 'claude' && Array.isArray(p.permission_suggestions) ? p.permission_suggestions.find((x) => x && x.type === 'addRules' && x.behavior === 'allow') || null : null;
@@ -253,11 +260,11 @@ export function createApprovals({
 
   async function onQuestion(p, res, long = false, limit = HOLD_MS) {
     const lh = longHold(p, long); if (lh.skip) { res.writeHead(200).end(''); return; }
-    const run = p?.session_id ? tasks.list().find((t) => (t.from?.agent || 'claude') === 'claude' && (t.sid === p.session_id || t.from?.sid === p.session_id)) : null;
+    const run = p?.session_id ? tasks.list().find((t) => (t.from?.agent || 'claude') === 'claude' && (t.sid === p.session_id || (!t.from?.fork && !t.sid && t.from?.sid === p.session_id))) : null;
     const headless = !!run && run.mode === 'print';
     const plan = long || headless ? { ms: headless ? Math.min(TASK_HOLD_MS, limit) : 0, by: null } : await holdNow(limit), hold = plan.ms, forPhone = plan.by === 'phone';
     if (!p || !p.session_id || !ASK_TOOLS.has(p.tool_name) || (!hold && !long && !headless)) { res.writeHead(200).end(''); return; }
-    let s = bySid(p.session_id); if (!s) { await scanSessions(); s = bySid(p.session_id); }
+    let s = sessionOf(p.session_id, run); if (!s) { await scanSessions(); s = sessionOf(p.session_id, run); }
     const i = p.tool_input || {}, id = crypto.randomUUID(), now = Date.now(), txt = (v, n) => clip(redact(oneLine(v)), n);
     const holdDur = headless ? Math.min(TASK_HOLD_MS, limit) : hold;
     const entry = {
