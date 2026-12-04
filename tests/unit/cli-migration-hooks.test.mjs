@@ -160,6 +160,12 @@ test('OpenCode installer migrates and uninstalls legacy my-office.js from anothe
     assert.equal(r2.status, 0, r2.stdout + r2.stderr);
     assert.match(fs.readFileSync(target, 'utf8'), /hooks\/opencode\.mjs/);
 
+    // Re-install when my-station.js is already up to date must still remove a lingering cross-ROOT my-office.js
+    fs.writeFileSync(legacy, legacyBody);
+    const rReinstall = run('install');
+    assert.equal(rReinstall.status, 0, rReinstall.stdout + rReinstall.stderr);
+    assert.equal(fs.existsSync(legacy), false, 'lingering legacy my-office.js should be removed even when my-station.js is unchanged');
+
     // Uninstall should remove both my-station.js and cross-ROOT legacy my-office.js
     fs.writeFileSync(legacy, legacyBody);
     const r3 = run('uninstall');
