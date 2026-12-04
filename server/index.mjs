@@ -915,7 +915,7 @@ function panelOut() {
   const list = [...sessions.values()].map((s) => ({ id: s.id, name: s.title || s.name, status: s.status === 'wait' || waitingFor.has(s.id) ? 'wait' : s.status === 'work' ? 'work' : 'rest' }));
   const tight = (ws) => Math.max(0, ...(ws || []).filter((w) => !w.resetsAt || w.resetsAt > now).map((w) => w.pct || 0));
   const ai = aiOut(), cx = ai?.codex?.list?.find((a) => a.id === ai.codex.now), ag2 = ai?.ag?.list?.find((a) => a.id === ai.ag.now);
-  const top = Math.max(tight(limitsOut()?.windows), tight(cx?.windows), ag2?.rows?.[0]?.pct || 0);
+  const top = Math.max(tight(limitsOut()?.windows), tight(cx?.windows), tight(ag2?.rows));
   const working = list.filter((s) => s.status === 'work').length, waiting = list.filter((s) => s.status === 'wait').length;
   // the requests held now, for the notification banners (a risky command gets no "allow" there: the office asks twice)
   const held = [...pending.values()].map((p) => ({ id: p.id, kind: p.kind || 'perm', sess: p.sess, name: p.name, tool: p.tool, detail: clip(oneLine(p.kind === 'plan' ? p.detail : p.kind === 'ask' ? p.questions?.[0]?.question || '' : `${p.label}: ${p.detail}`), 120), risky: (p.kind || 'perm') === 'perm' && !!(p.risky || dangerKey(p)), until: p.until }));
