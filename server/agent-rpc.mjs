@@ -14,16 +14,20 @@ export function stopProcess(proc) {
 
 export function createAgentRpc(bin, args, { cwd, env, onNotify, onRequest, onClose } = {}) {
   const child = spawn(bin.file, [...(bin.args || []), ...args], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
-  const exited = new Promise((resolve) => child.once('close', resolve));
+  let resolveExit;
+  const exited = new Promise((resolve) => { resolveExit = resolve; });
+  const markExited = () => resolveExit();
+  child.once('close', markExited);
+  child.once('exit', () => { const t = setTimeout(markExited, 1500); t.unref?.(); });
   const pending = new Map(); let seq = 0, buf = '', stderr = '', closed = false;
-  const send = (msg) => { if (closed) return; child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n'); };
+  const send = (msg) => { if (closed) return; try { child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n'); } catch (e) { finish(e); } };
   const finish = (error) => {
     if (closed) return; closed = true;
     for (const { reject, timer } of pending.values()) { clearTimeout(timer); reject(error || new Error('Agent connection closed')); }
     pending.clear(); onClose?.(error);
   };
   child.stdin.on('error', (e) => finish(e));
-  child.on('error', (e) => finish(e));
+  child.on('error', (e) => { finish(e); markExited(); });
   child.on('close', (code) => finish(new Error(stderr.trim().split('\n').pop() || `Agent exited (${code})`)));
   child.stderr.on('data', (c) => { stderr = (stderr + c).slice(-3000); });
   child.stdout.on('data', (c) => {
@@ -51,11 +55,21 @@ export function createAgentRpc(bin, args, { cwd, env, onNotify, onRequest, onClo
         const id = ++seq, timer = timeout ? setTimeout(() => { pending.delete(id); reject(new Error(`${method} timed out`)); }, timeout) : null;
         pending.set(id, { resolve, reject, timer }); send({ id, method, params });
       });
-    }, close() { finish(); stopProcess(child); return exited; } };
+    }, close() {
+      finish();
+      stopProcess(child);
+      try { child.stdin?.destroy(); child.stdout?.destroy(); child.stderr?.destroy(); } catch { /* already closed */ }
+      return new Promise((resolve) => {
+        const cap = setTimeout(() => { markExited(); resolve(); }, 2000);
+        cap.unref?.();
+        exited.then(() => { clearTimeout(cap); resolve(); });
+      });
+    } };
 }
 
 export function runAgent(t, { onEvent, onStep, onPermission, onDone }) {
   const codex = t.agent === 'codex', calls = new Map(), messages = new Map();
+  const maxMs = Number(process.env.STATION_TASK_TIMEOUT_MS || process.env.OFFICE_TASK_TIMEOUT_MS) || 30 * 60_000;
   let done = false, events = Promise.resolve(), turnResolve, turnReject;
   const turn = new Promise((resolve, reject) => { turnResolve = resolve; turnReject = reject; });
   // A process can fail before the initialization handshake finishes.
@@ -72,16 +86,23 @@ export function runAgent(t, { onEvent, onStep, onPermission, onDone }) {
   const rpc = createAgentRpc(t.bin, [codex ? 'app-server' : 'acp'], { cwd: t.dir, env: t.env,
     onClose: (e) => { if (!done) turnReject(e || new Error('Agent disconnected')); },
     onRequest: async (method, p) => {
-      if (!t.sid || t.stopped || (p?.sessionId && p.sessionId !== t.sid) || (p?.threadId && p.threadId !== t.sid)) return undefined;
+      if (!t.sid || t.stopped) return undefined;
+      if (codex && p?.threadId && p.threadId !== t.sid) return undefined;
       if (method === 'session/request_permission') {
+        // ACP subagents may emit permission requests under a child sessionId; forward them to the same approval queue.
         const call = p.toolCall || {}, tool = normalizeTool(t.agent, call.kind === 'execute' ? 'Bash' : call.kind === 'edit' ? 'Edit' : call.title, call.rawInput || {});
-        const allow = p.options?.find((o) => o.kind === 'allow_once'), deny = p.options?.find((o) => o.kind === 'reject_once');
+        const allow = p.options?.find((o) => o.kind === 'allow_once' || o.kind === 'allow');
+        const deny = p.options?.find((o) => o.kind === 'reject_once' || o.kind === 'reject');
         const yes = allow && await onPermission?.(t, { tool: tool.name, input: tool.input });
         const choice = yes && !t.stopped ? allow : deny;
         return { outcome: choice ? { outcome: 'selected', optionId: choice.optionId } : { outcome: 'cancelled' } };
       }
-      if (method === 'item/commandExecution/requestApproval' || method === 'item/fileChange/requestApproval') {
-        const shell = method.includes('commandExecution'), yes = await onPermission?.(t, { tool: shell ? 'Bash' : 'Edit', input: shell ? { command: p.command || p.reason || '' } : { file_path: p.grantRoot || '', reason: p.reason || '' } });
+      if (!codex && p?.sessionId && p.sessionId !== t.sid) return undefined;
+      if (method === 'item/commandExecution/requestApproval' || method === 'execCommandApproval' || method === 'item/fileChange/requestApproval' || method === 'applyPatchApproval') {
+        const shell = method.includes('commandExecution') || method === 'execCommandApproval';
+        const rawCmd = Array.isArray(p.command) ? p.command.join(' ') : String(p.command || '');
+        const fileTarget = p.grantRoot || p.filePath || p.path || p.reason || 'workspace files';
+        const yes = await onPermission?.(t, { tool: shell ? 'Bash' : 'Edit', input: shell ? { command: rawCmd, ...(p.reason ? { reason: p.reason } : {}) } : { file_path: fileTarget, ...(p.reason ? { reason: p.reason } : {}) } });
         return { decision: yes && !t.stopped ? 'accept' : 'decline' };
       }
       if (method === 'item/tool/requestUserInput') {
@@ -89,6 +110,7 @@ export function runAgent(t, { onEvent, onStep, onPermission, onDone }) {
         return { answers: await onPermission?.(t, { kind: 'ask', questions: p.questions }) || {} };
       }
       if (method === 'item/permissions/requestApproval') return { permissions: {}, scope: 'turn' };
+      if (method === 'mcpServer/elicitation/request') return { action: 'decline' };
       // Never grant persistent permissions or answer unsupported client tools on the user's behalf.
       return undefined;
     },
@@ -120,6 +142,13 @@ export function runAgent(t, { onEvent, onStep, onPermission, onDone }) {
     },
   });
   t.proc = rpc.child; t.pid = rpc.child.pid;
+  const runGuard = maxMs > 0 ? setTimeout(() => {
+    if (done || t.stopped) return;
+    t.error = 'Agent turn timed out';
+    turnReject(new Error(t.error));
+    rpc.close().catch(() => {});
+  }, maxMs) : null;
+  runGuard?.unref?.();
   t.cancel = async () => {
     try {
       if (t.sid) {
@@ -163,19 +192,23 @@ export function runAgent(t, { onEvent, onStep, onPermission, onDone }) {
               if (!effort) throw new Error('This agent does not expose a model variant setting');
               await rpc.request('session/set_config_option', { sessionId: t.sid, configId: effort.id, value: variant });
             }
-          } else await rpc.request('session/set_model', { sessionId: t.sid, modelId: t.model });
+          } else {
+            const legacyModel = t.agent === 'opencode' ? t.model.split('#')[0] : t.model;
+            await rpc.request('session/set_model', { sessionId: t.sid, modelId: legacyModel });
+          }
         }
         if (t.stopped) return;
         emit('SessionStart'); emit('UserPromptSubmit', { prompt: t.text });
         if (t.files.length && !caps.promptCapabilities?.image) throw new Error('This agent does not accept image attachments');
         const prompt = [{ type: 'text', text: t.text }, ...t.files.map((p) => ({ type: 'image', mimeType: p.endsWith('.png') ? 'image/png' : p.endsWith('.webp') ? 'image/webp' : 'image/jpeg', data: fs.readFileSync(p).toString('base64') }))];
-        const result = await rpc.request('session/prompt', { sessionId: t.sid, prompt }, 0);
+        const result = await rpc.request('session/prompt', { sessionId: t.sid, prompt }, maxMs);
         if (result.stopReason === 'cancelled') t.stopped = true;
         else if (!['end_turn', 'max_tokens', 'max_turn_requests', 'refusal'].includes(result.stopReason)) throw new Error(`Agent stopped: ${result.stopReason || 'unknown'}`);
       }
     } catch (e) { if (!t.stopped) t.error = String(e.message || e).slice(0, 1000); }
     finally {
       done = true;
+      clearTimeout(runGuard);
       if (t.sid) emit(t.error ? 'StopFailure' : 'Stop', { last_assistant_message: t.result, ...(t.error ? { error: t.error } : {}) });
       await events; await rpc.close(); onDone(t);
     }

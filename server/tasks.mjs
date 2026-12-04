@@ -89,9 +89,18 @@ export function createTasks({ dataDir, claude, codex = () => null, opencode = ()
     });
     proc.stderr.on('data', (c) => { t.stderr = (t.stderr + String(c)).slice(-3000); });
     proc.on('error', (e) => { t.error = String(e.message || e).slice(0, 300); end(t); });
+    const maxMs = Number(process.env.STATION_TASK_TIMEOUT_MS || process.env.OFFICE_TASK_TIMEOUT_MS) || 30 * 60_000;
+    const guard = maxMs > 0 ? setTimeout(() => {
+      if (t.ended || t.stopped) return;
+      t.error = 'Task timed out';
+      stopProcess(proc);
+      end(t);
+    }, maxMs) : null;
+    guard?.unref?.();
     // a process can be gone before the last of what it printed has been read (the result line: the answer itself), so
     // its output is read to the end first; 2 s at most, as something it started may keep the pipe open after it
     proc.on('exit', (code) => {
+      clearTimeout(guard);
       let once = false;
       const done = () => {
         if (once) return; once = true;

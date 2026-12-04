@@ -74,3 +74,69 @@ test('a protocol CLI that cannot start clears its running slot and reports the f
     assert.deepEqual(tasks.list(), []);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('createAgentRpc.close resolves promptly even when a grandchild keeps stdout open', { timeout: 10000 }, async () => {
+  const { createAgentRpc } = await import('../../server/agent-rpc.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-rpc-pipe-'));
+  try {
+    const childScript = path.join(dir, 'holder.mjs');
+    fs.writeFileSync(childScript, `import { spawn } from 'node:child_process';
+      const sub = spawn(process.execPath, ['-e', 'setTimeout(()=>{}, 15000)'], { stdio: ['ignore', 'inherit', 'inherit'], detached: true });
+      sub.unref();
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'ready', params: { pid: sub.pid } }) + '\\n');
+      setTimeout(() => {}, 15000);
+    `);
+    let subPid = 0;
+    const ready = new Promise((resolve) => {
+      const rpc = createAgentRpc({ file: process.execPath, args: [childScript] }, [], {
+        cwd: dir, env: process.env,
+        onNotify: (m, p) => { if (m === 'ready') { subPid = p.pid; resolve(rpc); } },
+      });
+    });
+    const rpc = await ready;
+    const t0 = Date.now();
+    await rpc.close();
+    const dt = Date.now() - t0;
+    assert.ok(dt < 3500, `close() took ${dt}ms`);
+    if (subPid) { try { process.kill(subPid); } catch { /* already gone */ } }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('ACP child subagent permission with kind=allow and legacy OpenCode #variant work cleanly', { timeout: 10000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-rpc-acp-'));
+  try {
+    const script = path.join(dir, 'acp-child.mjs'), cap = path.join(dir, 'cap.json');
+    fs.writeFileSync(script, `import readline from 'node:readline'; import fs from 'node:fs';
+      const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
+      let setModel = '', permOut = null, promptId = null;
+      for await (const line of readline.createInterface({ input: process.stdin })) {
+        const q = JSON.parse(line);
+        if (q.method === 'initialize') send({ id: q.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+        else if (q.method === 'session/new') send({ id: q.id, result: { sessionId: 'parent-1', models: { availableModels: [{ modelId: 'openai/gpt-5' }] } } });
+        else if (q.method === 'session/set_model') { setModel = q.params.modelId; send({ id: q.id, result: {} }); }
+        else if (q.method === 'session/prompt') {
+          promptId = q.id;
+          send({ id: 'child-perm', method: 'session/request_permission', params: { sessionId: 'child-sub-1', toolCall: { title: 'bash', kind: 'execute', rawInput: { command: 'echo ok' } }, options: [{ optionId: 'yes', kind: 'allow' }, { optionId: 'no', kind: 'reject' }] } });
+        } else if (q.id === 'child-perm') {
+          permOut = q.result;
+          fs.writeFileSync(${JSON.stringify(cap)}, JSON.stringify({ setModel, permOut }));
+          send({ id: promptId, result: { stopReason: 'end_turn' } });
+        }
+      }
+    `);
+    let finish; const done = new Promise((r) => { finish = r; });
+    const tasks = createTasks({
+      dataDir: dir, claude: () => null,
+      opencode: () => ({ file: process.execPath, args: [script], protocol: 'acp' }),
+      env: () => process.env,
+      onPermission: async () => true,
+      onDone: finish,
+    });
+    assert.equal(tasks.start({ dir, text: 'hi', model: 'openai/gpt-5#high', from: { agent: 'opencode' } }).ok, true);
+    const t = await done;
+    assert.equal(t.error, '');
+    const saved = JSON.parse(fs.readFileSync(cap, 'utf8'));
+    assert.equal(saved.setModel, 'openai/gpt-5');
+    assert.equal(saved.permOut.outcome.optionId, 'yes');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
