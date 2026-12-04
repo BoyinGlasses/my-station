@@ -291,12 +291,15 @@ export function createApprovals({
     if (s && s.status !== 'wait') { s.status = 'wait'; broadcast({ k: 'sess', s: pub(s) }); }
     broadcast({ k: 'perm', p: permPub(entry) });
     if (forPhone) { phonePush(entry, entry.pushText); watchBack(); }
-    const card = lh.task && cards.get(lh.task.id);
+    const owner = lh.task || run;
+    const card = owner && cards.get(owner.id);
     if (card) {
       card.wait = clip(`${entry.label}: ${oneLine(entry.detail)}`, 120);
       chat.setWork(card.id, { state: 'wait', ask: card.wait, perm: null, steps: card.steps, n: card.n });
-      res.on('close', () => { if (cards.get(lh.task.id) === card) { card.wait = null; chat.setWork(card.id, { state: 'work', ask: null, perm: null }); } });
-      if (prefs.get('phoneApprove')) pushOut({ title: tr('server.push.permTitle', { name: entry.name }), body: clip(oneLine(entry.detail), 180), tag: `perm-${id}`, url: '/', urgent: true });
+      res.on('close', () => { if (cards.get(owner.id) === card) { card.wait = null; chat.setWork(card.id, { state: 'work', ask: null, perm: null }); } });
+    }
+    if (!forPhone && (owner || headless) && prefs.get('phoneApprove')) {
+      pushOut({ title: tr(entry.kind === 'ask' ? 'server.push.askTitle' : 'server.push.planTitle', { name: entry.name }), body: clip(oneLine(entry.detail), 180), tag: `perm-${id}`, url: '/', urgent: true });
     }
   }
 
@@ -313,6 +316,10 @@ export function createApprovals({
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { ...p.input, answers } } };
   }
 
+  function askDenyDecision() {
+    return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Denied from My Station' } };
+  }
+
   function planDecision(p, choice, note) {
     if (choice === 'approve') return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: p.input } };
     const why = oneLine(note).slice(0, 1000);
@@ -322,7 +329,7 @@ export function createApprovals({
   return {
     presence, barWatch, pending, released, deniedHeld,
     officeFocused, macApprove, barHolds, hookLimit, pushOut,
-    permPub, permDecision, askDecision, planDecision,
+    permPub, permDecision, askDecision, askDenyDecision, planDecision,
     settlePerm, giveBack, keepForPhone,
     taskPermission, onPermission, onDenied, onQuestion,
   };
