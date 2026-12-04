@@ -17,7 +17,8 @@ import { buildVsix, installPanel, uninstallPanel, panelIn } from '../server/vsix
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HOME = os.homedir();
-const PORT = Number(process.env.STATION_PORT || process.env.OFFICE_PORT || 4310);
+const envOf = (k) => process.env[`STATION_${k}`] ?? process.env[`OFFICE_${k}`];
+const PORT = Number(envOf('PORT')) || 4310;
 // Words in the office's language (data/prefs.json, picked in Settings; OFFICE_LANG until then), same folder as the server's.
 // the server's data folder (OFFICE_DATA_DIR for a second copy; the background service and the hooks always use the default
 // one: data/ here, or ~/.my-office when npm installed the office: server/data-dir.mjs)
@@ -82,7 +83,7 @@ async function writeSettings(cfg, file = SETTINGS) {
 const SERVER = path.join(ROOT, 'server', 'index.mjs');
 // The page is a Next.js build: make it once (and after an update) before the server can show the office.
 function ensureBuild() {
-  if (fs.existsSync(path.join(ROOT, '.next', 'BUILD_ID'))) return;
+  if (envOf('NO_NEXT') === '1' || fs.existsSync(path.join(ROOT, '.next', 'BUILD_ID'))) return;
   if (!fs.existsSync(path.join(ROOT, 'app'))) throw new Error('Prebuilt UI (.next/BUILD_ID) is missing from this installation. Reinstall or run `npm run build` from a source checkout.');
   console.log(tr('cli.building'));
   execFileSync(process.execPath, [path.join(ROOT, 'node_modules', 'next', 'dist', 'bin', 'next'), 'build'], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1' } });
@@ -307,7 +308,7 @@ const officePlugin = (text) => text.startsWith(OPEN_CODE_IMPORT) && /^export def
 async function installOpenCode({ skipFinish = false, file = SETTINGS } = {}) {
   await fsp.mkdir(path.dirname(file), { recursive: true });
   const bin = openCodeCommand();
-  const forceV1 = (process.env.STATION_OPENCODE_V1 || process.env.OFFICE_OPENCODE_V1) === '1';
+  const forceV1 = envOf('OPENCODE_V1') === '1';
   let major = forceV1 ? 1 : 2;
   if (bin && !forceV1) {
     const version = execFileSync(bin.file, [...(bin.args || []), '--version'], { encoding: 'utf8', timeout: 5000, windowsHide: true });
@@ -496,11 +497,15 @@ async function pin() {
   console.log(`  ${tr('cli.pin.show', { pin: shown })}`);
 }
 function start() {
-  if (LAN) process.env.OFFICE_HOST = '0.0.0.0';
-  else if (process.env.STATION_HOST && !process.env.OFFICE_HOST) process.env.OFFICE_HOST = process.env.STATION_HOST;
+  const host = LAN ? '0.0.0.0' : envOf('HOST');
+  if (host) process.env.STATION_HOST = process.env.OFFICE_HOST = host;
+  const port = envOf('PORT');
+  if (port) process.env.STATION_PORT = process.env.OFFICE_PORT = String(port);
+  const noNext = envOf('NO_NEXT');
+  if (noNext !== undefined) process.env.STATION_NO_NEXT = process.env.OFFICE_NO_NEXT = noNext;
   ensureBuild();
   process.env.NODE_ENV ||= 'production';
-  return import(SERVER);
+  return import(pathToFileURL(SERVER).href);
 }
 const run = { start, install, uninstall, doctor, pin }[cmd];
 if (!run) { console.log(tr('cli.usage')); process.exit(1); }
