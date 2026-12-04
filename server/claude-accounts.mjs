@@ -73,7 +73,7 @@ export function createClaudeAccounts({
 
   function loginMissingNote() {
     let signedIn = false;
-    try { signedIn = !!JSON.parse(fs.readFileSync(process.env.CLAUDE_CONFIG_DIR ? path.join(claudeDir, '.claude.json') : path.join(home, '.claude.json'), 'utf8')).oauthAccount; } catch { /* none */ }
+    try { signedIn = !!JSON.parse(fs.readFileSync(process.env.CLAUDE_CONFIG_DIR ? path.join(claudeDir, '.claude.json') : path.join(userHome, '.claude.json'), 'utf8')).oauthAccount; } catch { /* none */ }
     if (signedIn) return ['server.usage.keychain'];
     return [otherDirs.length ? 'server.usage.mainSignedOutOthers' : 'server.usage.mainSignedOut', { dir: tilde(claudeDir) }];
   }
@@ -319,7 +319,7 @@ export function createClaudeAccounts({
     let ownStatus = false;
     try { ownStatus = !!JSON.parse(await fsp.readFile(settings, 'utf8')).statusLine; } catch { /* a new folder */ }
     const res = await new Promise((resolve) => execFile(process.execPath, [path.join(root, 'bin', 'cli.mjs'), 'install', '--settings', settings, ...(ownStatus ? ['--no-status'] : [])],
-      { timeout: 20000, env: { ...process.env, OFFICE_PORT: String(port) }, windowsHide: true }, (err) => resolve(!err)));
+      { timeout: 20000, env: { ...process.env, STATION_PORT: String(port), OFFICE_PORT: String(port) }, windowsHide: true }, (err) => resolve(!err)));
     if (!res) return { ok: false, message: tr('server.account.installFailed') };
     const done = loggedIn(dir), L = done ? null : startLogin(slug);
     watchLogins();
