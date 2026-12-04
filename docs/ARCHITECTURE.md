@@ -135,9 +135,9 @@ engine switches to demo mode and talks to no API.
 | `life/seasons.js` | 234 | Seasonal decorations: Halloween, Christmas, Tết. |
 | `life/tests.js` | 116 | The test board: a screen on a stand in the server room (in the small office, on the wall by the racks) with a row for each session at a desk. |
 | `life/trophies.js` | 121 | The trophy cabinet and the opening plaque. |
-| `life/weather.js` | 92 | Real weather outside (Open-Meteo). |
+| `life/weather.js` | 94 | Real weather outside (Open-Meteo). |
 | `life/your-turn.js` | 37 | "Your turn": sessions that finished or wait for you. |
-| `net/live.js` | 275 | The live connection: sessions, desks, teams, events. |
+| `net/live.js` | 277 | The live connection: sessions, desks, teams, events. |
 | `people/accountant.js` | 256 | The accountant (company floor): her desk in the director's office, the day's API cost on her screen, the report to the director at 17:30, and a word with whoever spends the most when the plan's limit gets near. |
 | `people/bedding.js` | 64 | Nap bedding: blanket, pillow, folding it away. |
 | `people/billiards.js` | 484 | Pool in the lounge (company floor; the table: world/props/billiards.js). |
@@ -177,7 +177,7 @@ engine switches to demo mode and talks to no API.
 | `scene/quality.js` | 77 | Graphics quality: Auto (the default), Low, Medium or High, each viewer's own choice (Settings → Display). |
 | `scene/renderer.js` | 100 | Renderer, cameras, orbit controls, post-processing and environment light. |
 | `ui/activity.js` | 306 | The activity column and the session list. |
-| `ui/ai-accounts.js` | 222 | The other AI tools' accounts, in the plan card under Claude's (server/codex-accounts.mjs, antigravity-accounts.mjs): Codex and Antigravity IDE, each with its accounts (usage, the one in use, out until when), adding one, using another, and switching by itself when the one in use runs out. |
+| `ui/ai-accounts.js` | 221 | The other AI tools' accounts in the plan card under Claude's (server/codex-accounts.mjs, antigravity-usage.mjs): Codex accounts (usage, active seat, add/use/auto-switch) and Antigravity read-only CLI quota (`agy usage --json`). |
 | `ui/burn.js` | 218 | What eats your plan: where Claude Code's usage goes, by model, MCP server, skill, plugin, subagent, project and session. |
 | `ui/cache-words.js` | 53 | How a session's prompt cache reads on screen ("Đồng hồ bộ nhớ đệm", src/shared/cache-clock.js; the cups on the desks are world/props/cups.js): the line under the session drawer's folder, the one under the chat's "Gửi tới" and in its list of conversations, list mode's cards, and the switch in Settings → More for the "about to go cold" notification. |
 | `ui/camera-bar.js` | 58 | The camera toolbar. |
@@ -190,7 +190,7 @@ engine switches to demo mode and talks to no API.
 | `ui/group-chat.js` | 215 | The company group chat, on the page (the window: group-chat-view.js; the people and what they say: src/shared/chat-engine.js). |
 | `ui/icons.js` | 85 | Stroke icons (24 px grid) and the icon helper. |
 | `ui/image-view.js` | 28 | Images in the feed: a session that read, wrote or edited an image gets a thumbnail on that line (activity.js), and a click opens it here, large, over the office (the server serves it by id: GET /api/image). |
-| `ui/lite.js` | 219 | The 2D view: every session as a row, no 3D (a page that opens in it builds no 3D world until asked, core/world-boot.js; switched to later, the office keeps a frame a second behind it). |
+| `ui/lite.js` | 242 | The 2D view: every session as a row, no 3D (a page that opens in it builds no 3D world until asked, core/world-boot.js; switched to later, the office keeps a frame a second behind it). |
 | `ui/look-switch.js` | 22 | Switching the character look. |
 | `ui/mac-approve.js` | 23 | Settings → More: "Approve from the Mac's notifications" (on by default; kept by the server, data/prefs.json). |
 | `ui/mac-drawer.js` | 700 | The Mac drawer: memory, CPU, dev servers, plan limits, cleanup. |
@@ -206,7 +206,7 @@ engine switches to demo mode and talks to no API.
 | `ui/session-account.js` | 54 | "Change account" in a session's drawer (on this computer only): the accounts of the plan card, each with what it has left. |
 | `ui/session-compose.js` | 127 | Writing to a session from its own page: a box under the conversation, the same way as the group chat's "Gửi tới" (POST /api/tasks { sid, text, images, chat: true }; a session at work asks first, then POST /api/tasks/steer). |
 | `ui/session-drawer.js` | 332 | The session drawer: chat, steps, subagents. |
-| `ui/settings.js` | 152 | Settings popover: backdrop, floor plan, look, time, toggles. |
+| `ui/settings.js` | 190 | Settings popover: backdrop, floor plan, look, time, toggles. |
 | `ui/stranded.js` | 159 | "Việc bỏ quên" in the Mac drawer: the worktrees and checkouts of the repositories the office knows that still hold work (files not committed, commits not pushed, stashes), and worktrees with nothing left in them that could go. |
 | `ui/stuck.js` | 97 | Stuck sessions ("Ngắt vòng lặp kẹt", server/loops.mjs): the card in the group chat (what repeats, Stop, a hint for Claude) and the row in Settings → More (on or off, after how many failures, after how many minutes of spending with nothing edited). |
 | `ui/task-sheet.js` | 105 | "Giao việc": giving Claude work from the group chat (server/tasks.mjs runs it on the Mac). |
