@@ -78,3 +78,39 @@ test('onPermission holds claude -p headless run even when no page is focused and
   assert.equal(claudeRes.ended, true);
   assert.match(claudeRes.body, /"behavior":"allow"/);
 });
+
+test('approvals computes risky on unclipped >400-char commands and MCP payloads and exposes risky in permPub', async () => {
+  const { approvals, broadcasts } = makeApprovals({
+    tasksList: [{ id: 'c1', agent: 'claude', mode: 'print', sid: 'cl-long', from: { agent: 'claude' } }],
+  });
+  const makeRes = () => {
+    const out = { body: null, ended: false, listeners: {} };
+    out.writeHead = () => out;
+    out.end = (b = '') => { out.body = b; out.ended = true; };
+    out.on = (ev, fn) => { out.listeners[ev] = fn; };
+    return out;
+  };
+  const longCmd = `echo ${'a'.repeat(420)} && rm -rf /`;
+  const res = makeRes();
+  try {
+    await approvals.onPermission({ agent: 'claude', session_id: 'cl-long', tool_name: 'Bash', tool_input: { command: longCmd } }, res, false, 600_000);
+    const [id, entry] = [...approvals.pending][0];
+    assert.ok(entry.detail.length <= 400, 'displayed detail remains clipped to 400 chars');
+    assert.equal(entry.risky, 'rmRf', 'entry.risky computed on unclipped command');
+    assert.equal(approvals.permPub(entry).risky, 'rmRf', 'permPub exposes risky key');
+    assert.equal(broadcasts.find((m) => m.k === 'perm')?.p?.risky, 'rmRf');
+    approvals.settlePerm(id);
+
+    // Also check taskPermission with >400-char command
+    const task = { id: 't-long', agent: 'codex', sid: 's-long', from: { name: 'codex' }, stopped: false, ended: false };
+    const p = approvals.taskPermission(task, { tool: 'Bash', input: { command: longCmd } });
+    await new Promise((r) => setTimeout(r, 20));
+    const [tid, tentry] = [...approvals.pending][0];
+    assert.equal(tentry.risky, 'rmRf');
+    assert.equal(approvals.permPub(tentry).risky, 'rmRf');
+    approvals.settlePerm(tid, JSON.stringify(approvals.permDecision(tentry, 'deny')));
+    assert.equal(await p, false);
+  } finally {
+    for (const pid of [...approvals.pending.keys()]) approvals.settlePerm(pid);
+  }
+});
