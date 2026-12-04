@@ -12,7 +12,7 @@ export const BAR_ALIVE_MS = 8000;
 /** and the Mac as "at the desk" when no key or mouse has been idle for longer than this (seconds) */
 export const BAR_IDLE_MAX_SEC = 120;
 /** how long a request is held for the menu bar alone (ms; OFFICE_BAR_HOLD_MS shortens it for the tests) */
-export const BAR_HOLD_MS = Math.min(20_000, Number(process.env.OFFICE_BAR_HOLD_MS) || 20_000);
+export const BAR_HOLD_MS = Math.min(20_000, Number(process.env.STATION_BAR_HOLD_MS ?? process.env.OFFICE_BAR_HOLD_MS) || 20_000);
 
 /** the longest a request waits for the phone while the owner is away from the Mac (ms) */
 export const PHONE_HOLD_MS = 10 * 60_000;
