@@ -80,8 +80,8 @@ test('createAgentRpc.close resolves promptly even when a grandchild keeps stdout
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-rpc-pipe-'));
   try {
     const childScript = path.join(dir, 'holder.mjs');
-    fs.writeFileSync(childScript, `import { spawn } from 'node:child_process';
-      const sub = spawn(process.execPath, ['-e', 'setTimeout(()=>{}, 15000)'], { stdio: ['ignore', 'inherit', 'inherit'], detached: true });
+    fs.writeFileSync(childScript, `import { spawn } from 'node:child_process'; import os from 'node:os';
+      const sub = spawn(process.execPath, ['-e', 'setTimeout(()=>{}, 15000)'], { cwd: os.tmpdir(), stdio: ['ignore', 'inherit', 'inherit'], detached: true });
       sub.unref();
       process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'ready', params: { pid: sub.pid } }) + '\\n');
       setTimeout(() => {}, 15000);
@@ -99,7 +99,7 @@ test('createAgentRpc.close resolves promptly even when a grandchild keeps stdout
     const dt = Date.now() - t0;
     assert.ok(dt < 3500, `close() took ${dt}ms`);
     if (subPid) { try { process.kill(subPid); } catch { /* already gone */ } }
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
 });
 
 test('ACP child subagent permission with kind=allow and legacy OpenCode #variant work cleanly', { timeout: 10000 }, async () => {

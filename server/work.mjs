@@ -110,7 +110,14 @@ export function createWork({
       const answer = `${redact(said) || (t.error ? '' : tr('chat.task.doneEmpty'))}${urls.length ? `\n\n📸 ${tr('chat.task.shots', { pages: urls.map((u) => new URL(u).pathname).join(', ') })}` : ''}`;
       const text = t.stopped && !t.result ? tr('chat.task.stopped') : clip(`${t.error ? `${tr('chat.task.failed', { folder, error: clip(redact(oneLine(t.error)), 200) })}${answer ? '\n\n' : ''}` : ''}${answer}`, dm ? 3800 : 560);
       const quote = taskQuote.get(t.id) || null; taskQuote.delete(t.id);
-      if (dm) { chat.working(t.from.id || t.agent || 'claude', false); if (t.sid) threads.set(t.from.orig, { sid: t.sid, at: Date.now(), running: false }); else threads.delete(t.from.orig); saveThreads(); }
+      if (dm) {
+        chat.working(t.from.id || t.agent || 'claude', false);
+        const prev = threads.get(t.from.orig);
+        if (t.sid) threads.set(t.from.orig, { sid: t.sid, at: Date.now(), running: false });
+        else if (prev?.prevSid && Date.now() - (prev.prevAt || 0) < 6 * 3600e3) threads.set(t.from.orig, { sid: prev.prevSid, at: prev.prevAt, running: false });
+        else threads.delete(t.from.orig);
+        saveThreads();
+      }
       if (who) chat.say(who, text, { now: true, long: true, reply: quote, tag: t.agent || 'claude', react: ['❤️', '👍'], reacts: 2 });
       else chat.system(`📋 ${folder}: ${clip(oneLine(text), 300)}`);
       pushOut({ title: `💬 ${t.from?.name || folder}`, body: clip(oneLine(text), 180), tag: `task-${t.id}`, url: '/?chat' });
@@ -170,20 +177,31 @@ export function createWork({
     if (!['claude', 'codex', 'opencode', 'antigravity'].includes(agent)) return [400, { ok: false, code: 'noAgent', message: tr('chat.task.why.noAgent') }];
     const model = b?.model ?? '';
     if (typeof model !== 'string' || (model && !/^[a-zA-Z0-9][a-zA-Z0-9._:/#-]{0,199}$/.test(model))) return [400, { ok: false, code: 'badModel', message: tr('chat.task.badModel') }];
+    const targetDir = s ? s.cwd : pdir;
+    const normDir = path.resolve(targetDir).toLowerCase();
     const name = s ? s.title || s.name : path.basename(pdir), key = s ? s.sid : `dir:${agent === 'claude' ? '' : agent + ':'}${pdir}`, th = threads.get(key);
-    if (th?.running || workLocks.has(key)) return [409, { ok: false, code: 'busy', message: tr('chat.task.threadBusy', { name }) }];
-    workLocks.add(key);
+    const lockKeys = [key, `lock:${agent}:${normDir}`];
+    if (th?.running || lockKeys.some((k) => workLocks.has(k))) return [409, { ok: false, code: 'busy', message: tr('chat.task.threadBusy', { name }) }];
+    for (const k of lockKeys) workLocks.add(k);
     try {
       let from;
       if (s) {
         if (agent !== 'claude' && s.status !== 'rest') return [409, { ok: false, code: 'macBusy', message: tr('chat.task.macBusy', { name }) }];
         const open = s.pid && !s.parked;
         if (open && (s.status !== 'rest' || s.busy || [...getPending().values()].some((p) => p.sess === s.id))) return [409, { ok: false, code: 'macBusy', message: tr('chat.task.macBusy', { name }) }];
+        let autoForkClaude = false;
         if (open && s.jobId) { if (!bgOn() && !(await stopBgSession(s))) return [409, { ok: false, code: 'macOpen', message: tr('server.move.failed') }]; }
-        else if (open) { const pk = await parkForPhone(s); if (!pk.ok) return [409, { ok: false, code: 'macOpen', message: pk.message }]; }
+        else if (open) {
+          // On Windows or Terminal sessions, auto-fork instead of killing/wrapping the live editor/terminal session.
+          if (WIN || s.entry !== 'claude-vscode') autoForkClaude = true;
+          else { const pk = await parkForPhone(s); if (!pk.ok) return [409, { ok: false, code: 'macOpen', message: pk.message }]; }
+        }
         if (['codex', 'opencode', 'antigravity'].includes(agent)) {
           const branch = th?.sid && Date.now() - th.at < 6 * 3600e3 ? th.sid : null;
           from = { sid: branch || s.sid.slice(agent.length + 1), agent, fork: !branch, name, id: s.id, orig: key, chat: true };
+        } else if (autoForkClaude) {
+          const branch = th?.sid && Date.now() - th.at < 6 * 3600e3 ? th.sid : null;
+          from = { sid: branch || s.sid, agent, fork: !branch, name, id: s.id, orig: key, chat: true, acct: acctOf(s) || '' };
         } else from = { sid: s.sid, agent, fork: false, name, id: s.id, orig: key, chat: true, acct: acctOf(s) || '' };
       } else {
         const on = th?.sid && !b.fresh && Date.now() - th.at < 6 * 3600e3 ? th.sid : null;
@@ -194,9 +212,9 @@ export function createWork({
       chat.say('me', `@${name} ${redact(text)}`, { now: true, long: true });
       const mine = chat.state.msgs.at(-1);
       for (const img of images) if (/^data:image\/jpeg;base64,/.test(img) && img.length < 500_000) chat.photo(img);
-      const r = tasks.start({ dir: s ? s.cwd : pdir, text, model, images, from, env: s && agent === 'claude' ? acctEnv(from.acct) : null, system: SHOT_ASK, stopAfter: s?.entry === 'claude-vscode' });
+      const r = tasks.start({ dir: s ? s.cwd : pdir, text, model, images, from, env: s && agent === 'claude' ? acctEnv(from.acct) : null, system: SHOT_ASK, stopAfter: s?.entry === 'claude-vscode' && !from.fork });
       if (r.ok) {
-        threads.set(key, { sid: from.sid, at: Date.now(), running: true });
+        threads.set(key, { sid: from.fork ? null : from.sid, prevSid: th?.sid || null, prevAt: th?.at || 0, at: Date.now(), running: true });
         saveThreads();
         if (s) s.viaOffice = r.task.id;
         const card = chat.workCard(s ? s.id : agent, { state: 'work', steps: [], n: 0, at: Date.now(), task: r.task.id });
@@ -205,7 +223,7 @@ export function createWork({
       } else chat.system(tr('chat.task.notStarted', { why: tr(`chat.task.why.${r.code}`) }));
       fsp.appendFile(actionLog, `${new Date().toISOString()} message ${who} ${s ? `${s.sid}${from.acct ? ` on ${from.acct}` : ''}` : from.sid ? `carry ${from.sid}` : `new in ${pdir}`} ${r.ok ? 'started' : r.code} ${clip(redact(oneLine(text)), 100)}\n`).catch(() => {});
       return [r.ok ? 200 : 409, r.ok ? { ok: true, task: r.task } : { ok: false, code: r.code, message: tr(`chat.task.why.${r.code}`) }];
-    } finally { workLocks.delete(key); }
+    } finally { for (const k of lockKeys) workLocks.delete(k); }
   }
 
   async function steerTo(b, who) {
@@ -218,7 +236,7 @@ export function createWork({
     if (!t && key) t = tasks.byKey(key);
     const s = (t?.from?.id && [...sessions.values()].find((x) => x.id === t.from.id)) || (t?.sid && bySid(t.agent === 'claude' ? t.sid : `${t.agent}:${t.sid}`)) || (b?.sid && bySid(String(b.sid))) || (key?.startsWith('dir:') && threads.get(key)?.sid && bySid(threads.get(key).sid)) || null;
     const name = t?.from?.name || (s && (s.title || s.name)) || (pdir && path.basename(pdir)) || 'Claude';
-    if (!t && !(s?.pid && (s.status !== 'rest' || s.busy))) return [409, { ok: false, code: 'notBusy', message: tr('chat.steer.notBusy', { name }) }];
+    if (!t && !(s && (s.status !== 'rest' || s.busy))) return [409, { ok: false, code: 'notBusy', message: tr('chat.steer.notBusy', { name }) }];
     const inbox = t?.inbox || s?.inbox || null, acct = s && acctOf(s);
     const can = (t?.agent || s?.agent || agent) === 'claude' ? steerable({ inbox, mode: s?.mode || '', inbound: inboundFrom({ configDir: t?.env?.CLAUDE_CONFIG_DIR || (acct ? dirOfSlug(acct) : claudeDir), cwd: s?.cwd || t?.dir }), isSocket }) : { ok: false, why: 'noInbox' };
     chat.say('me', `💬 @${name} ${redact(text)}`, { now: true, long: true });

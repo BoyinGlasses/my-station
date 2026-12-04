@@ -122,7 +122,8 @@ const {
   pub: (s) => pub(s), broadcast: (o) => broadcast(o), bySid: (id) => bySid(id),
   getThreads: () => threads, getAgentHistory: () => agentHistory,
 });
-const COUNT_OF = { Read: 'read', NotebookRead: 'read', Grep: 'read', Glob: 'read', Edit: 'edit', MultiEdit: 'edit', Write: 'edit', NotebookEdit: 'edit', Bash: 'cmd', WebSearch: 'web', WebFetch: 'web' };
+const COUNT_OF = { Read: 'read', NotebookRead: 'read', Grep: 'read', Glob: 'read', Edit: 'edit', MultiEdit: 'edit', Write: 'edit', NotebookEdit: 'edit', Bash: 'cmd', PowerShell: 'cmd', WebSearch: 'web', WebFetch: 'web' };
+const isShell = (n) => n === 'Bash' || n === 'PowerShell';
 const DEPLOY_RE = /\bgit\s+push\b[^\n;|&]*?\b(v\d+\.\d+\.\d+)\b/;
 
 /* ---------- state ---------- */
@@ -501,7 +502,7 @@ function onHook(p) {
   return next;
 }
 async function applyHook(p) {
-  const managed = tasks.of(p.session_id);
+  const managed = tasks.of(p.session_id) || (p.office_task ? tasks.get(p.office_task) : null);
   if (managed?.bin.protocol && `${managed.agent}:${managed.sid}` === p.session_id && p.office_task !== managed.id) return;
   lastHookAt = Date.now();
   agentHookAt.set(p.agent || 'claude', lastHookAt);
@@ -509,7 +510,12 @@ async function applyHook(p) {
   if (!ev || !sid) return;
   const loopSig = !p.agent || p.agent === 'claude' ? loops.onEvent(p) : null;   // Claude's synchronous loop hook uses the native session id.
   rollDay();
-  let s = bySid(sid);
+  const forkParent = managed?.from?.id ? [...sessions.values()].find((x) => x.id === managed.from.id) : null;
+  if (managed?.sid && managed.from?.orig) {
+    const th = threads.get(managed.from.orig);
+    if (th && !th.sid) th.sid = managed.sid;
+  }
+  let s = forkParent || bySid(sid);
   if (!s) { await scanSessions(); s = bySid(sid); }
   if (!s) {
     const key = 's' + sid;
@@ -519,6 +525,7 @@ async function applyHook(p) {
     sessions.set(key, s); sidToKey.set(sid, key);
     broadcast({ k: 'sess', s: pub(s) });
   }
+  if (ev !== 'SessionEnd' && s.endTimer) { clearTimeout(s.endTimer); s.endTimer = 0; }
   s.agent ||= p.agent || 'claude';
   if (!s.cwd && typeof p.cwd === 'string' && path.isAbsolute(p.cwd)) {
     s.cwd = p.cwd; s.name = `${base(p.cwd) || s.agent}-${sid.replace(/^[^:]+:/, '').slice(0, 2)}`; noteDir(s.cwd);
@@ -548,11 +555,15 @@ async function applyHook(p) {
     }
     case 'SessionEnd':
       e = mk('end', p.reason || '');
-      if (!s.fromFile) setTimeout(() => dropSession(s.key, s), 1500);
+      if (!s.fromFile && !forkParent) {
+        if (s.endTimer) clearTimeout(s.endTimer);
+        s.endTimer = setTimeout(() => { s.endTimer = 0; dropSession(s.key, s); }, 1500);
+        s.endTimer.unref?.();
+      }
       break;
     case 'UserPromptSubmit': {
       if (s.agent === 'antigravity' && s.status === 'work' && s.lastPrompt === clip(oneLine(String(p.prompt || '')), 90)) break;
-      s.status = 'work';
+      s.status = 'work'; s.stoppedAt = 0;
       // Reports from subagents and other sessions arrive as prompts too; they are not a new task from you.
       const said = oneLine(unwrapPaste(String(p.prompt || '').replace(STRIP_TAGS, '')));
       if (!said) break;
@@ -566,8 +577,10 @@ async function applyHook(p) {
       break;
     }
     case 'PreToolUse': {
+      // Ignore late async PreToolUse that raced behind an already-received Stop for the same turn.
+      if (!agent && s.stoppedAt && (!s.taskStart || s.stoppedAt >= s.taskStart) && now - s.stoppedAt < 500) return;
       const c = await classifyVi(p.tool_name, p.tool_input);
-      const runner = p.tool_name === 'Bash' && testRunner(p.tool_input?.command);   // a test run: the test board lights up for it
+      const runner = isShell(p.tool_name) && testRunner(p.tool_input?.command);   // a test run: the test board lights up for it
       if (runner) Object.assign(c, { type: 'test', runner });
       if (!agent) { if (s.status === 'rest' && !s.taskStart) s.taskStart = now; s.status = 'work'; s.inTool = true; s.last = { type: c.type, label: c.label }; }
       else { const x = s.subs[agent]; if (x) { x.last = { type: c.type, label: c.label }; x.steps++; lookModel(s, x, now); } }   // (it may have stopped while the call was being read)
@@ -582,12 +595,12 @@ async function applyHook(p) {
       count(s, p.tool_name, agent);
       if (EDIT_TOOLS.has(p.tool_name)) overlap.edited(sid, fileOf(p.tool_input, p.cwd || s.cwd));   // (another session about to edit it is told: /hook/loop)
       if (UNDO_TOOLS.has(p.tool_name)) undo.confirm(sid, fileOf(p.tool_input, p.cwd || s.cwd));
-      if (p.tool_name === 'Bash') { const r = p.tool_response; portClash(s, sid, portInUse(typeof r === 'string' ? r : r && typeof r === 'object' ? `${r.stdout || ''}\n${r.stderr || ''}` : '')); }
+      if (isShell(p.tool_name)) { const r = p.tool_response; portClash(s, sid, portInUse(typeof r === 'string' ? r : r && typeof r === 'object' ? `${r.stdout || ''}\n${r.stderr || ''}` : '')); }
       if (s.status === 'wait') s.status = 'work';
-      if (p.tool_name === 'Bash' && /\bgit\b/.test(String(p.tool_input?.command || ''))) setTimeout(pollGit, 1200);   // a commit or push shows up at once
-      const m = p.tool_name === 'Bash' && DEPLOY_RE.exec(String(p.tool_input?.command || ''));
+      if (isShell(p.tool_name) && /\bgit\b/.test(String(p.tool_input?.command || ''))) setTimeout(pollGit, 1200);   // a commit or push shows up at once
+      const m = isShell(p.tool_name) && DEPLOY_RE.exec(String(p.tool_input?.command || ''));
       if (m) { stats.deploy++; dirty = true; trophies.bump('deploy'); e = mk('deploy', m[1]); }
-      const runner = !e && p.tool_name === 'Bash' && testRunner(p.tool_input?.command);
+      const runner = !e && isShell(p.tool_name) && testRunner(p.tool_input?.command);
       // (with how many passed: the pickleball court's point, src/office/world/backdrops/street-pickle.js)
       if (runner) { const r = p.tool_response, n = testCounts(typeof r === 'string' ? r : r && typeof r === 'object' ? `${r.stdout || ''}\n${r.stderr || ''}` : ''); e = mk('testok', runner, { agent, quiet: !!agent, ...(n || {}) }); if (agent) toFeed = false; }
       break;
@@ -595,9 +608,9 @@ async function applyHook(p) {
     case 'PostToolUseFailure': {
       if (!agent) s.inTool = false;
       if (UNDO_TOOLS.has(p.tool_name)) undo.reject(sid, fileOf(p.tool_input, p.cwd || s.cwd));
-      if (p.tool_name === 'Bash') portClash(s, sid, portInUse(p.error));
+      if (isShell(p.tool_name)) portClash(s, sid, portInUse(p.error));
       if (s.status === 'wait') s.status = 'work';
-      const c = await classifyVi(p.tool_name, p.tool_input), runner = p.tool_name === 'Bash' && testRunner(p.tool_input?.command);
+      const c = await classifyVi(p.tool_name, p.tool_input), runner = isShell(p.tool_name) && testRunner(p.tool_input?.command);
       // (a failing test run is the test board's red lamp, not a failure that counts towards an incident)
       e = runner ? mk('testfail', runner, { agent, quiet: !!agent, ...(testCounts(p.error) || {}) }) : mk('fail', c.label || p.tool_name || '', { agent, quiet: !!agent });
       if (agent) toFeed = false;
@@ -631,7 +644,7 @@ async function applyHook(p) {
       if (s.agent === 'claude') { setTimeout(() => refreshTitle(s), 4000); usageAfterTurn(); }
       if (steerLater.has(sid) && !tasks.of(sid)) setTimeout(() => sendLater(sid), 2000);   // (a note that couldn't get in while it worked: now; a run's own: when it ends)
       s.inTool = false;
-      s.status = 'rest'; s.doneAt = now;
+      s.status = 'rest'; s.doneAt = now; s.stoppedAt = now;
       if (s.agent === 'claude' && !s.cacheExact) s.cache = cacheGuess(now, s.live?.ctx ?? s.usage?.ctx, ttlGuess());
       s.askedYou = /\?\W{0,4}$/.test(String(p.last_assistant_message || '').trim().slice(-400));   // (it ended its turn asking you something: the nudge below)
       trackBackground(s, p);
@@ -640,7 +653,8 @@ async function applyHook(p) {
       if (bgTask) { const said = typeof p.last_assistant_message === 'string' ? p.last_assistant_message : await lastReplyOf(s); after = () => tasks.settle(bgTask.id, { result: said }); }   // (its whole answer)
       break;
     case 'StopFailure': {
-      s.status = 'rest';
+      s.inTool = false;
+      s.status = 'rest'; s.stoppedAt = now;
       // out of usage: that account takes no new session until it resets; with switching on, the next one takes over
       const acct = acctOf(s), out = s.agent === 'claude' && p.error === 'rate_limit' ? limitHit(acct) : null;
       if (out) autoMoveSoon(acct);   // (with switching on, this conversation and the others resting on it move over)
