@@ -62,7 +62,7 @@ export function codexProgram(args) {
  * @param {{ dir: string, seat: () => string, bin: () => (string | null), procs?: () => Promise<{ pid: number, start: number, args: string }[]>,
  *   openUrl?: (url: string) => void, now?: () => number, log?: (s: string) => void, onChange?: (what?: object) => void }} o
  */
-export function createCodexAccounts({ dir, seat, bin, procs = async () => [], openUrl = () => {}, now = Date.now, log = () => {}, onChange = () => {} }) {
+export function createCodexAccounts({ dir, seat, bin, procs = async () => [], openUrl = () => {}, now = Date.now, log = () => {}, onChange = () => {}, isOffline = () => false }) {
   const FILE = path.join(dir, 'accounts.json');
   /** list: [{ id, key, email, name, plan, label, windows, reached, at, note, tried }]; order: ids; tenure: [{ id, from }] which
    *  account sat in the seat since when (a codex started at t uses the one there at t) */
@@ -109,7 +109,7 @@ export function createCodexAccounts({ dir, seat, bin, procs = async () => [], op
     const was = seatId; seatId = a?.id || null;
     if (seatId !== (st.tenure.at(-1)?.id ?? null)) { st.tenure.push({ id: seatId, from: st.tenure.length ? now() : 0 }); st.tenure = st.tenure.slice(-12); }
     save();
-    if (seatId !== was) { onChange(); if (a && !a.at) readSoon(a.id); }
+    if (seatId !== was) { onChange(); if (a && !a.at && !isOffline()) readSoon(a.id); }
   }
   // the account a codex started at `t` (seconds) signed in with: the one in the seat then
   const accountAt = (t) => { let id = null; for (const x of st.tenure) if (x.from <= t * 1000) id = x.id; return id; };
@@ -156,6 +156,7 @@ export function createCodexAccounts({ dir, seat, bin, procs = async () => [], op
   let queue = Promise.resolve();
   function read(id) { queue = queue.then(() => readNow(id)).catch(() => {}); return queue; }
   async function readNow(id) {
+    if (isOffline()) return;
     const a = find(id); if (!a) return;
     a.tried = now();
     const inSeat = id === seatId;
@@ -311,6 +312,7 @@ export function createCodexAccounts({ dir, seat, bin, procs = async () => [], op
   // every 10 s the seat; once a minute what is running and whose usage is due (the seat's often while a codex runs)
   async function tick() {
     await syncSeat(); await look();
+    if (isOffline()) return;
     const t = now(), busy = running.length > 0;
     for (const a of ordered()) {
       const every = a.note === 'signedOut' ? SIGNED_OUT_EVERY : a.id === seatId ? (busy ? SEAT_EVERY : SEAT_IDLE_EVERY) : OTHER_EVERY;
