@@ -30,7 +30,7 @@ const ALL_AGENTS = ['claude', 'codex', 'opencode', 'antigravity'];
 const AGENT = opt('--agent') || 'claude';
 if (!ALL_AGENTS.includes(AGENT)) throw new Error(`Unsupported agent: ${AGENT}`);
 const ALL = args.includes('--all');
-const defaultSettingsFor = (agent) => (agent === 'opencode' ? path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, '.config'), 'opencode', 'plugins', 'my-office.js') : agent === 'antigravity' ? path.join(HOME, '.gemini', 'config', 'hooks.json') : agent === 'codex' ? path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'hooks.json') : path.join(process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude'), 'settings.json'));
+const defaultSettingsFor = (agent) => (agent === 'opencode' ? path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, '.config'), 'opencode', 'plugins', 'my-station.js') : agent === 'antigravity' ? path.join(HOME, '.gemini', 'config', 'hooks.json') : agent === 'codex' ? path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'hooks.json') : path.join(process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude'), 'settings.json'));
 const settingsFor = (agent) => path.resolve(String((!ALL && opt('--settings')) || defaultSettingsFor(agent)));
 const SETTINGS = settingsFor(AGENT);
 const EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest',
@@ -169,13 +169,13 @@ async function installClaude({ skipFinish = false, file = SETTINGS } = {}) {
    is what macOS shows on its notifications. macOS remembers an app's logo for notifications by its identifier the first
    time it meets it: the first builds had no logo, so it kept a blank square under com.my-office.menubar however the
    app changed. Hence a new identifier; changing the logo again later needs another one. */
-const MENUBAR_APP = path.join(dataDir(ROOT, {}), 'menubar', 'My Office.app'), MENUBAR_BIN = 'My Office.app/Contents/MacOS/MyOfficeBar';
+const MENUBAR_APP = path.join(dataDir(ROOT, {}), 'menubar', 'My Station.app'), MENUBAR_BIN = 'My Station.app/Contents/MacOS/MyOfficeBar';
 const PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>com.my-office.bar</string>
-  <key>CFBundleName</key><string>My Office</string>
-  <key>CFBundleDisplayName</key><string>My Office</string>
+  <key>CFBundleIdentifier</key><string>com.my-station.bar</string>
+  <key>CFBundleName</key><string>My Station</string>
+  <key>CFBundleDisplayName</key><string>My Station</string>
   <key>CFBundleExecutable</key><string>MyOfficeBar</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -210,7 +210,7 @@ function menubar() {
 // the small panel in the side bar of each editor on this computer (vscode-extension/, packed by server/vsix.mjs)
 async function panel() {
   let vsix;
-  try { vsix = buildVsix(path.join(ROOT, 'vscode-extension'), path.join(dataDir(ROOT, {}), 'my-office-panel.vsix')); } catch { warn(tr('cli.install.noPanel')); return; }
+  try { vsix = buildVsix(path.join(ROOT, 'vscode-extension'), path.join(dataDir(ROOT, {}), 'my-station-panel.vsix')); } catch { warn(tr('cli.install.noPanel')); return; }
   const done = await installPanel(vsix);
   for (const e of done) e.ok ? ok(tr('cli.install.panel', { app: e.app })) : warn(tr('cli.install.panelFailed', { app: e.app }));
 }
@@ -326,13 +326,21 @@ async function installOpenCode({ skipFinish = false, file = SETTINGS } = {}) {
     if (e.code !== 'ENOENT') throw e;
     await fsp.writeFile(file, text, { flag: 'wx' });
   }
+  if (path.basename(file) === 'my-station.js') {
+    const legacy = path.join(path.dirname(file), 'my-office.js');
+    try { if (officePlugin(await fsp.readFile(legacy, 'utf8'))) await fsp.unlink(legacy); } catch { /* none */ }
+  }
   console.log(`OpenCode: installed ${file}. Restart OpenCode to load it.`);
   if (!skipFinish) await finishInstall();
 }
 async function uninstallOpenCode({ file = SETTINGS } = {}) {
   try { if (officePlugin(await fsp.readFile(file, 'utf8'))) await fsp.unlink(file); }
   catch (e) { if (e.code !== 'ENOENT') throw e; }
-  console.log('OpenCode: office plugin removed if present.');
+  if (path.basename(file) === 'my-station.js') {
+    const legacy = path.join(path.dirname(file), 'my-office.js');
+    try { if (officePlugin(await fsp.readFile(legacy, 'utf8'))) await fsp.unlink(legacy); } catch { /* none */ }
+  }
+  console.log('OpenCode: station plugin removed if present.');
 }
 const CODEX_EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest', 'SubagentStart', 'SubagentStop', 'Stop', 'Interrupt', 'PreCompact'];
 // Windows hook hosts use both cmd and PowerShell; a quoted executable needs different invocation syntax in each.

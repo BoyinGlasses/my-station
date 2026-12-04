@@ -1,11 +1,11 @@
-// Where the office keeps its data (prefs, the phone PIN, the history vault, the other AI tools' sign-ins, its log):
-// data/ in the folder it runs from, for a clone of the repository; ~/.my-office when npm installed it (in a node_modules
-// folder, which `npm install -g my-office@latest` or npx's cache replaces whole). OFFICE_DATA_DIR wins: the tests, a
-// second copy.
+// Where My Station keeps its data (prefs, phone PIN, history vault, AI accounts, logs):
+// data/ in the folder it runs from, for a clone of the repository; ~/.my-station when npm installed it (in a node_modules
+// folder, which `npm install -g my-station@latest` or npx's cache replaces whole). STATION_DATA_DIR / OFFICE_DATA_DIR wins.
 import os from 'node:os';
 import path from 'node:path';
 
 export function dataDir(root, env = process.env) {
-  if (env.OFFICE_DATA_DIR) return path.resolve(env.OFFICE_DATA_DIR);
-  return path.resolve(root).split(/[\\/]/).includes('node_modules') ? path.join(os.homedir(), '.my-office') : path.join(root, 'data');
+  const override = env.STATION_DATA_DIR || env.OFFICE_DATA_DIR;
+  if (override) return path.resolve(override);
+  return path.resolve(root).split(/[\\/]/).includes('node_modules') ? path.join(os.homedir(), '.my-station') : path.join(root, 'data');
 }

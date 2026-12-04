@@ -1,7 +1,7 @@
 {
-  "name": "claude-my-office",
-  "version": "0.6.0",
-  "description": "A 3D office and multi-agent control center for Claude Code, Codex, OpenCode, and Antigravity.",
+  "name": "my-station",
+  "version": "1.0.0",
+  "description": "A 3D AI office and multi-agent control center for Claude Code, Codex, OpenCode, and Antigravity.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -25,7 +25,6 @@
   ],
   "type": "module",
   "bin": {
-    "my-office": "bin/cli.mjs",
     "my-station": "bin/cli.mjs"
   },
   "files": [

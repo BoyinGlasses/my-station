@@ -12,7 +12,7 @@ import path from 'node:path';
 const run = (cmd, args) => { try { return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }); } catch (e) { return e.stdout || ''; } };
 const has = (cmd) => { try { execFileSync(cmd, ['--version'], { stdio: 'ignore', windowsHide: true }); return true; } catch { return false; } };
 
-export const serviceEnv = ({ host, port }) => ({ OFFICE_HOST: host, OFFICE_PORT: String(port), NODE_ENV: 'production' });
+export const serviceEnv = ({ host, port }) => ({ STATION_HOST: host, STATION_PORT: String(port), OFFICE_HOST: host, OFFICE_PORT: String(port), NODE_ENV: 'production' });
 
 /** @param {{ root: string, server: string, log: string, host: string, port: number }} o */
 export function serviceFor({ root, server, log, host, port }) {
@@ -21,21 +21,21 @@ export function serviceFor({ root, server, log, host, port }) {
   const up = async () => { try { return (await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1500) })).ok; } catch { return false; } };
 
   if (process.platform === 'darwin') {
-    // (named com.claude-office until 28/10/2026: such an install is still found, and moved to the new name by install)
-    const plist = (l) => path.join(home, 'Library', 'LaunchAgents', `${l}.plist`), OLD = 'com.claude-office', dom = `gui/${process.getuid()}`;
-    const LABEL = !fs.existsSync(plist('com.my-office')) && fs.existsSync(plist(OLD)) ? OLD : 'com.my-office', file = plist(LABEL);
+    const plist = (l) => path.join(home, 'Library', 'LaunchAgents', `${l}.plist`), OLD_LABELS = ['com.claude-office', 'com.my-office'], dom = `gui/${process.getuid()}`;
+    const CURRENT = 'com.my-station';
+    const LABEL = fs.existsSync(plist(CURRENT)) ? CURRENT : OLD_LABELS.find((l) => fs.existsSync(plist(l))) || CURRENT, file = plist(LABEL);
     const xmlEnv = Object.entries(env).map(([k, v]) => `<key>${k}</key><string>${v}</string>`).join('');
     return {
       file, restart: `launchctl kickstart -k ${dom}/${LABEL}`,
       async install() {
-        if (fs.existsSync(plist(OLD))) { run('launchctl', ['bootout', `${dom}/${OLD}`]); await fsp.rm(plist(OLD), { force: true }); }
-        const LABEL = 'com.my-office', file = plist(LABEL);
+        for (const old of OLD_LABELS) if (fs.existsSync(plist(old))) { run('launchctl', ['bootout', `${dom}/${old}`]); await fsp.rm(plist(old), { force: true }); }
+        const file = plist(CURRENT);
         await fsp.mkdir(path.dirname(file), { recursive: true });
         await fsp.writeFile(file, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>${LABEL}</string>
+  <key>Label</key><string>${CURRENT}</string>
   <key>ProgramArguments</key><array><string>${node}</string><string>${server}</string></array>
   <key>EnvironmentVariables</key><dict>${xmlEnv}</dict>
   <key>WorkingDirectory</key><string>${root}</string>
@@ -46,24 +46,25 @@ export function serviceFor({ root, server, log, host, port }) {
 </dict>
 </plist>
 `);
-        run('launchctl', ['bootout', `${dom}/${LABEL}`]);
+        run('launchctl', ['bootout', `${dom}/${CURRENT}`]);
         run('launchctl', ['bootstrap', dom, file]);
         return true;
       },
-      async uninstall() { let any = false; for (const l of [OLD, 'com.my-office']) if (fs.existsSync(plist(l))) { run('launchctl', ['bootout', `${dom}/${l}`]); await fsp.rm(plist(l)); any = true; } return any; },
+      async uninstall() { let any = false; for (const l of [...OLD_LABELS, CURRENT]) if (fs.existsSync(plist(l))) { run('launchctl', ['bootout', `${dom}/${l}`]); await fsp.rm(plist(l)); any = true; } return any; },
       async state() { if (/state = running/.test(run('launchctl', ['print', `${dom}/${LABEL}`]))) return 'running'; return fs.existsSync(file) ? 'stopped' : 'missing'; },
     };
   }
 
   if (process.platform === 'win32') {
     const startup = path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup');
-    const file = path.join(startup, 'My Office.vbs'), old = path.join(startup, 'Claude Office.vbs'), q = (s) => s.replace(/"/g, '""');   // (old: the name until 28/10/2026)
+    const file = path.join(startup, 'My Station.vbs'), oldFiles = [path.join(startup, 'My Office.vbs'), path.join(startup, 'Claude Office.vbs')], q = (s) => s.replace(/"/g, '""');
     return {
       file, restart: `wscript "${file}"`,
       async install() {
-        await fsp.mkdir(startup, { recursive: true }); await fsp.rm(old, { force: true });
+        await fsp.mkdir(startup, { recursive: true });
+        for (const o of oldFiles) await fsp.rm(o, { force: true });
         await fsp.writeFile(file, [
-          "' My Office: starts the office server at sign-in, without a window. Remove this file to stop that.",
+          "' My Station: starts the server at sign-in, without a window. Remove this file to stop that.",
           'Set sh = CreateObject("WScript.Shell")',
           'Set env = sh.Environment("Process")',
           ...Object.entries({ ...env, OFFICE_LOG: log }).map(([k, v]) => `env("${k}") = "${q(v)}"`),
@@ -74,23 +75,28 @@ export function serviceFor({ root, server, log, host, port }) {
         if (!(await up())) spawn('wscript.exe', [file], { detached: true, stdio: 'ignore', windowsHide: true }).unref();   // and start it now
         return true;
       },
-      async uninstall() { await fsp.rm(old, { force: true }); if (!fs.existsSync(file)) return false; await fsp.rm(file); return true; },
+      async uninstall() {
+        let removed = false;
+        for (const o of oldFiles) if (fs.existsSync(o)) { await fsp.rm(o, { force: true }); removed = true; }
+        if (fs.existsSync(file)) { await fsp.rm(file); removed = true; }
+        return removed;
+      },
       async state() { if (await up()) return 'running'; return fs.existsSync(file) ? 'stopped' : 'missing'; },
     };
   }
 
   // Linux and the rest: systemd's per-user manager
-  const unit = 'my-office.service', dir = path.join(process.env.XDG_CONFIG_HOME || path.join(home, '.config'), 'systemd', 'user'), file = path.join(dir, unit);
-  const OLD = 'claude-office.service';   // (the name until 28/10/2026: moved by install, removed by uninstall)
+  const unit = 'my-station.service', dir = path.join(process.env.XDG_CONFIG_HOME || path.join(home, '.config'), 'systemd', 'user'), file = path.join(dir, unit);
+  const OLD_UNITS = ['claude-office.service', 'my-office.service'];
   const sysd = (...a) => run('systemctl', ['--user', ...a]);
   return {
     file, restart: `systemctl --user restart ${unit}`,
     async install() {
       if (!has('systemctl')) return false;   // no systemd (a container, WSL without it): run it by hand
-      if (fs.existsSync(path.join(dir, OLD))) { sysd('disable', '--now', OLD); await fsp.rm(path.join(dir, OLD), { force: true }); }
+      for (const old of OLD_UNITS) if (fs.existsSync(path.join(dir, old))) { sysd('disable', '--now', old); await fsp.rm(path.join(dir, old), { force: true }); }
       await fsp.mkdir(path.dirname(file), { recursive: true });
       await fsp.writeFile(file, [
-        '[Unit]', 'Description=My Office (a 3D office for coding agents)', 'After=network.target', '',
+        '[Unit]', 'Description=My Station (3D AI office for coding agents)', 'After=network.target', '',
         '[Service]', `ExecStart="${node}" "${server}"`, `WorkingDirectory=${root}`,
         ...Object.entries(env).map(([k, v]) => `Environment=${k}=${v}`),
         'Restart=on-failure', 'RestartSec=3', `StandardOutput=append:${log}`, `StandardError=append:${log}`, '',
@@ -100,8 +106,11 @@ export function serviceFor({ root, server, log, host, port }) {
       return true;
     },
     async uninstall() {
-      if (fs.existsSync(path.join(dir, OLD))) { sysd('disable', '--now', OLD); await fsp.rm(path.join(dir, OLD), { force: true }); }
-      if (!fs.existsSync(file)) return false; sysd('disable', '--now', unit); await fsp.rm(file); sysd('daemon-reload'); return true;
+      let any = false;
+      for (const old of OLD_UNITS) if (fs.existsSync(path.join(dir, old))) { sysd('disable', '--now', old); await fsp.rm(path.join(dir, old), { force: true }); any = true; }
+      if (fs.existsSync(file)) { sysd('disable', '--now', unit); await fsp.rm(file); any = true; }
+      if (any) sysd('daemon-reload');
+      return any;
     },
     async state() { if (sysd('is-active', unit).trim() === 'active') return 'running'; return fs.existsSync(file) ? 'stopped' : 'missing'; },
   };
