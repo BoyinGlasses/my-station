@@ -14,6 +14,7 @@ export default {
     revoked: 'Cloudflare đã thu hồi địa chỉ cũ, đang lấy địa chỉ mới…',
     newTitle: 'Địa chỉ mở văn phòng đã đổi',
     newBody: 'Cloudflare thu hồi địa chỉ cũ. Địa chỉ mới: {url}',
+    offline: 'Chế độ Ngoại tuyến / Riêng tư đang bật.',
   },
   move: {
     resumePrompt: 'Tiếp tục làm nốt việc đang dở (lượt trước bị ngắt vì tài khoản cũ hết hạn mức).',
@@ -54,6 +55,7 @@ export default {
     needsRestart: '{app} đang mở: phải tắt rồi mở lại.',
     noRestart: 'Văn phòng chỉ tự tắt và mở lại {app} được trên Mac. Bạn tự tắt là đổi ngay.',
     noDb: 'Không đọc được cài đặt của {app} (đã cài {app} và lệnh sqlite3 chưa?).',
+    readOnly: 'Quota Antigravity chỉ đọc tại đây (đọc qua lệnh agy usage).',
   },
   forbidden: 'Không được phép.',
   badRequest: 'Yêu cầu không hợp lệ.',

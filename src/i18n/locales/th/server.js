@@ -16,6 +16,7 @@ export default {
     revoked: 'Cloudflare ดึงที่อยู่เก่าคืน กำลังขอที่อยู่ใหม่…',
     newTitle: 'ออฟฟิศได้ที่อยู่ใหม่แล้ว',
     newBody: 'Cloudflare ดึงที่อยู่เก่าคืน ที่อยู่ใหม่: {url}',
+    offline: 'โหมดออฟไลน์ / ความเป็นส่วนตัวเปิดอยู่',
   },
   move: {
     resumePrompt: 'Carry on with the work in progress (the last turn was cut off because the previous account ran out).',
@@ -56,6 +57,7 @@ export default {
     needsRestart: '{app} เปิดอยู่: ต้องปิดแล้วเปิดใหม่',
     noRestart: 'ออฟฟิศปิดและเปิด {app} ใหม่ได้บน Mac เท่านั้น ปิดเองแล้วจะสลับทันที',
     noDb: 'อ่านตั้งค่าของ {app} ไม่ได้ (ติดตั้ง {app} และโปรแกรม sqlite3 แล้วหรือยัง?)',
+    readOnly: 'โควตา Antigravity อ่านได้อย่างเดียวที่นี่ (อ่านผ่านคำสั่ง agy usage)',
   },
   forbidden: 'ไม่อนุญาต',
   badRequest: 'คำขอไม่ถูกต้อง',

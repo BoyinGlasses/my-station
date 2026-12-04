@@ -16,6 +16,7 @@ export default {
     revoked: 'Cloudflare took the old address back, getting a new one…',
     newTitle: 'The office has a new address',
     newBody: 'Cloudflare took the old address back. The new one: {url}',
+    offline: 'Offline / Privacy mode is enabled.',
   },
   move: {
     resumePrompt: 'Carry on with the work in progress (the last turn was cut off because the previous account ran out).',
@@ -57,6 +58,7 @@ export default {
     needsRestart: '{app} is open: it has to be closed and opened again.',
     noRestart: 'The office can only close and reopen {app} on a Mac. Close it yourself and the switch happens straight away.',
     noDb: "Couldn't read {app}'s settings (is {app} installed, and the sqlite3 program?).",
+    readOnly: 'Antigravity quota is read-only here (read via agy usage).',
   },
   forbidden: 'Not allowed.',
   badRequest: 'Invalid request.',
