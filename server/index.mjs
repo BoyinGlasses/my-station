@@ -750,7 +750,7 @@ const {
 const {
   presence, barWatch, pending, released, deniedHeld,
   officeFocused, macApprove, barHolds, hookLimit,
-  permPub, permDecision, askDecision, planDecision,
+  permPub, permDecision, askDecision, askDenyDecision, planDecision,
   settlePerm, giveBack, keepForPhone,
   taskPermission, onPermission, onDenied, onQuestion,
 } = createApprovals({
@@ -1143,7 +1143,13 @@ const server = http.createServer((req, res) => {
       if (phone && p && !CHOICES.includes(b.choice)) { json(res, 403, { ok: false, message: tr('server.api.riskyOnMac') }); return; }
       if (!p) { const r = released.get(String(b.id || '')); json(res, 404, { ok: false, message: r ? tr('server.api.wentBack', { time: hhmmOf(r.at), why: tr(`server.api.why.${r.why}`) }) : tr('server.api.expired') }); return; }
       if (!CHOICES.includes(b.choice)) { json(res, 404, { ok: false, message: tr('server.api.expired') }); return; }
-      if (b.choice === 'skip' || (p.headless && p.kind === 'ask' && b.choice === 'deny')) { giveBack(p.id, b.choice === 'deny' ? 'deny' : 'skip'); json(res, 200, { ok: true }); return; }   // IDE prompts hand back; headless ask deny cancels cleanly
+      if (b.choice === 'skip') { giveBack(p.id, 'skip'); json(res, 200, { ok: true }); return; }   // IDE prompts hand back
+      if (p.headless && p.kind === 'ask' && b.choice === 'deny') {
+        if (p.resolve) giveBack(p.id, 'deny');
+        else settlePerm(p.id, JSON.stringify(askDenyDecision()));
+        fsp.appendFile(ACTION_LOG, `${new Date().toISOString()} ${phone ? `phone ${clientIp(req)} ` : ''}ask deny ${p.name} ${p.tool}\n`).catch(() => {});
+        json(res, 200, { ok: true }); return;
+      }
       const out = p.kind === 'ask' ? askDecision(p, b) : p.kind === 'plan' ? planDecision(p, b.choice, b.note) : permDecision(p, b.choice);
       if (!out) { json(res, 400, { ok: false, message: tr('server.api.answerAll') }); return; }
       settlePerm(p.id, JSON.stringify(out));
