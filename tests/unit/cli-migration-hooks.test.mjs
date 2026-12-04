@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 function runStartProbe(cliArgs, extraEnv) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-start-probe-'));
@@ -174,6 +175,93 @@ test('OpenCode installer migrates and uninstalls legacy my-office.js from anothe
     assert.equal(run('uninstall').status, 0);
     assert.equal(fs.readFileSync(legacy, 'utf8'), foreignBody);
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Codex and Antigravity hooks use absolute node invocation and resist Windows CWD decoy hijack', { timeout: 25_000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-hook-sec-'));
+  const decoyCwd = path.join(dir, 'cwd with spaces');
+  fs.mkdirSync(decoyCwd, { recursive: true });
+  const codexFile = path.join(dir, 'codex-hooks.json');
+  const agyFile = path.join(dir, 'agy-hooks.json');
+  const cli = path.resolve('bin/cli.mjs');
+
+  const received = [];
+  const srv = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      try { received.push(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { /* ignore */ }
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end('{}');
+    });
+  });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const port = srv.address().port;
+
+  try {
+    const env = { ...process.env, STATION_PORT: String(port), STATION_DATA_DIR: dir };
+    const rCodex = spawnSync(process.execPath, [cli, 'install', '--agent', 'codex', '--settings', codexFile], { env, encoding: 'utf8' });
+    assert.equal(rCodex.status, 0, rCodex.stdout + rCodex.stderr);
+    const rAgy = spawnSync(process.execPath, [cli, 'install', '--agent', 'antigravity', '--settings', agyFile], { env, encoding: 'utf8' });
+    assert.equal(rAgy.status, 0, rAgy.stdout + rAgy.stderr);
+
+    const codexCmd = JSON.parse(fs.readFileSync(codexFile, 'utf8')).hooks.UserPromptSubmit[0].hooks[0].command;
+    const agyCmd = JSON.parse(fs.readFileSync(agyFile, 'utf8'))['my-station'].Stop[0].command;
+
+    for (const [label, cmd] of [['codex', codexCmd], ['antigravity', agyCmd]]) {
+      assert.doesNotMatch(cmd, /^node(?:\.exe)?\s/i, `${label} hook must not invoke bare node: ${cmd}`);
+      const firstToken = cmd.startsWith('"') ? cmd.slice(1, cmd.indexOf('"', 1)) : cmd.split(/\s+/)[0];
+      assert.equal(path.isAbsolute(firstToken), true, `${label} hook executable must be absolute: ${firstToken}`);
+      assert.equal(fs.existsSync(firstToken), true, `${label} hook executable must exist: ${firstToken}`);
+    }
+
+    if (process.platform === 'win32') {
+      fs.writeFileSync(path.join(decoyCwd, 'node.cmd'), '@echo HIJACKED_CMD\r\n@exit /b 99\r\n');
+      fs.writeFileSync(path.join(decoyCwd, 'node.bat'), '@echo HIJACKED_BAT\r\n@exit /b 99\r\n');
+      fs.writeFileSync(path.join(decoyCwd, 'node.exe'), 'not-a-valid-windows-binary');
+
+      const splitCmd = (c) => [...c.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
+      const execAsync = (child, input) => new Promise((resolve, reject) => {
+        let stdout = '', stderr = '';
+        child.stdout.on('data', (c) => { stdout += c; });
+        child.stderr.on('data', (c) => { stderr += c; });
+        child.on('error', reject);
+        child.on('close', (status) => resolve({ status, stdout, stderr }));
+        child.stdin.end(input);
+      });
+      const runShell = async (label, child, input) => {
+        const before = received.length;
+        const r = await execAsync(child, input);
+        assert.equal(r.status, 0, `${label} failed (status=${r.status}): stdout=${r.stdout} stderr=${r.stderr}`);
+        assert.doesNotMatch(`${r.stdout}${r.stderr}`, /HIJACKED/, `${label} executed CWD decoy`);
+        assert.equal(received.length, before + 1, `${label} did not deliver hook event`);
+        return r;
+      };
+
+      const codexPayload = JSON.stringify({ session_id: 'sec-codex', hook_event_name: 'UserPromptSubmit', prompt: 'ok' });
+      await runShell('codex cmd-shell', spawn(codexCmd, { cwd: decoyCwd, shell: true, stdio: ['pipe', 'pipe', 'pipe'] }), codexPayload);
+      assert.equal(received.at(-1).agent, 'codex');
+      await runShell('codex powershell', spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', codexCmd], { cwd: decoyCwd, stdio: ['pipe', 'pipe', 'pipe'] }), codexPayload);
+      assert.equal(received.at(-1).agent, 'codex');
+
+      const agyPayload = JSON.stringify({ session_id: 'sec-agy' });
+      const [agyExe, ...agyArgv] = splitCmd(agyCmd);
+      for (const [label, makeChild] of [
+        ['agy cmd-shell', () => spawn(agyCmd, { cwd: decoyCwd, shell: true, stdio: ['pipe', 'pipe', 'pipe'] })],
+        ['agy cmd /c', () => spawn('cmd.exe', ['/c', agyCmd], { cwd: decoyCwd, windowsVerbatimArguments: true, stdio: ['pipe', 'pipe', 'pipe'] })],
+        ['agy powershell', () => spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', agyCmd], { cwd: decoyCwd, stdio: ['pipe', 'pipe', 'pipe'] })],
+        ['agy CreateProcess argv', () => spawn(agyExe, agyArgv, { cwd: decoyCwd, stdio: ['pipe', 'pipe', 'pipe'] })],
+      ]) {
+        const res = await runShell(label, makeChild(), agyPayload);
+        assert.deepEqual(JSON.parse(res.stdout), { decision: '' }, `${label} must print clean Stop JSON`);
+        assert.equal(received.at(-1).agent, 'antigravity');
+        assert.equal(received.at(-1).hook_event_name, 'Stop');
+      }
+    }
+  } finally {
+    srv.closeAllConnections();
+    await new Promise((resolve) => srv.close(resolve));
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
