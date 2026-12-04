@@ -81,8 +81,9 @@ function permCard(p) {
 // a question: one pick per question (several when it allows), or the learner's own words; sent once all are answered
 function askBody(card, p) {
   const d = draftOf(p), qs = p.questions || [];
-  const send = el('button', 'pn-btn pn-btn--ok', tr('perm.sendAnswer')), skip = el('button', 'pn-btn pn-btn--ghost', tr('perm.answerInIde'));
-  send.type = skip.type = 'button';
+  const send = el('button', 'pn-btn pn-btn--ok', tr('perm.sendAnswer'));
+  const alt = p.headless ? el('button', 'pn-btn pn-btn--no', tr('perm.deny')) : el('button', 'pn-btn pn-btn--ghost', tr('perm.answerInIde'));
+  send.type = alt.type = 'button';
   const sync = () => { send.disabled = qs.some((_, i) => !d.sel[i].length && !d.other[i].trim()); };
   qs.forEach((q, qi) => {
     const wrap = el('div', 'pn-q-block'), top = el('div', 'pn-q-top');
@@ -113,9 +114,9 @@ function askBody(card, p) {
     wrap.append(opts, inp); card.append(wrap);
   });
   send.addEventListener('click', () => answer(p, 'answer', send, { answers: qs.map((_, qi) => ({ q: qi, pick: [...d.sel[qi]].sort((a, b) => a - b), other: d.other[qi].trim() })) }));
-  skip.addEventListener('click', () => answer(p, 'skip', skip));
+  alt.addEventListener('click', () => answer(p, p.headless ? 'deny' : 'skip', alt));
   sync();
-  const acts = el('div', 'pn-acts'); acts.append(send, skip); card.append(acts);
+  const acts = el('div', 'pn-acts'); acts.append(send, alt); card.append(acts);
 }
 // a plan: read it (it scrolls), approve it, or send it back with a note
 function planBody(card, p) {
@@ -123,13 +124,18 @@ function planBody(card, p) {
   const note = el('input', 'pn-other'); note.type = 'text'; note.maxLength = 1000; note.value = d.note; note.placeholder = tr('perm.planPlaceholder');
   note.setAttribute('aria-label', tr('perm.planLabel')); note.dataset.q = `${p.id}:note`;
   note.addEventListener('input', () => { d.note = note.value; });
-  const ok = el('button', 'pn-btn pn-btn--ok', tr('perm.approvePlan')), rev = el('button', 'pn-btn', tr('perm.revise')), skip = el('button', 'pn-btn pn-btn--ghost', tr('perm.viewInIde'));
-  ok.type = rev.type = skip.type = 'button';
+  const ok = el('button', 'pn-btn pn-btn--ok', tr('perm.approvePlan')), rev = el('button', 'pn-btn', tr('perm.revise'));
+  ok.type = rev.type = 'button';
   ok.addEventListener('click', () => answer(p, 'approve', ok));
   rev.addEventListener('click', () => answer(p, 'revise', rev, { note: d.note.trim() }));
-  skip.addEventListener('click', () => answer(p, 'skip', skip));
   note.addEventListener('keydown', (e) => { if (e.key === 'Enter') rev.click(); });
-  const acts = el('div', 'pn-acts'); acts.append(ok, rev, skip);
+  const acts = el('div', 'pn-acts'); acts.append(ok, rev);
+  if (!p.headless) {
+    const skip = el('button', 'pn-btn pn-btn--ghost', tr('perm.viewInIde'));
+    skip.type = 'button';
+    skip.addEventListener('click', () => answer(p, 'skip', skip));
+    acts.append(skip);
+  }
   card.append(plan, note, acts);
 }
 async function answer(p, choice, btn, extra = {}) {
