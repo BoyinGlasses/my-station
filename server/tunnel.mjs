@@ -34,7 +34,7 @@ export function createTunnel({
   const CF_BIN = path.join(dataDir, 'bin', process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared');
   const TUNNEL_FILE = path.join(dataDir, 'tunnel.json');
   const TUNNEL_LOG = path.join(dataDir, 'tunnel.log');
-  const TUNNEL_PORT = Number(process.env.OFFICE_TUNNEL_PORT) || port + 7;
+  const TUNNEL_PORT = Number(process.env.STATION_TUNNEL_PORT ?? process.env.OFFICE_TUNNEL_PORT) || port + 7;
   const CF_HOME = path.join(os.homedir(), '.cloudflared');
   const NAMED = 'my-office';
 
@@ -56,7 +56,8 @@ export function createTunnel({
   }
 
   async function cloudflared() {
-    if (process.env.OFFICE_TUNNEL_CMD) return process.env.OFFICE_TUNNEL_CMD;
+    const tunnelCmd = process.env.STATION_TUNNEL_CMD ?? process.env.OFFICE_TUNNEL_CMD;
+    if (tunnelCmd) return tunnelCmd;
     if (fs.existsSync(CF_BIN)) return CF_BIN;
     const onPath = await new Promise((resolve) => execFile(process.platform === 'win32' ? 'where' : 'which', ['cloudflared'], { timeout: 4000, windowsHide: true }, (err, out) => resolve(err ? '' : String(out).split('\n')[0].trim())));
     if (onPath) return onPath;
