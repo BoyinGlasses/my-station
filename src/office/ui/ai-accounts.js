@@ -1,7 +1,6 @@
-// The other AI tools' accounts, in the plan card under Claude's (server/codex-accounts.mjs, antigravity-accounts.mjs):
-// Codex and Antigravity IDE, each with its accounts (usage, the one in use, out until when), adding one, using another,
-// and switching by itself when the one in use runs out. state.ai comes with the snapshot and { k: 'ai' }. The buttons
-// only on the Mac itself; a phone sees the usage.
+// The other AI tools' accounts in the plan card under Claude's (server/codex-accounts.mjs, antigravity-usage.mjs):
+// Codex accounts (usage, active seat, add/use/auto-switch) and Antigravity read-only CLI quota (`agy usage --json`).
+// state.ai comes with the snapshot and { k: 'ai' }. Controls only appear locally; phones see usage.
 import { state } from '../core/state.js';
 import { $, el, hhmm } from '../core/env.js';
 import { icon } from './icons.js';
