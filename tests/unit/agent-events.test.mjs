@@ -40,4 +40,17 @@ test('Antigravity native hook payloads become isolated tool events', () => {
   assert.equal(event.tool_name, 'Bash');
   assert.equal(event.tool_input.command, 'npm test');
   assert.equal(event.hook_event_name, 'PostToolUseFailure');
+
+  const ag2 = normalizeAgentEvent({ agent: 'antigravity', hook_event_name: 'PostToolUse', conversationId: 'c2', cwd: '/proj', toolCall: { name: 'edit_file', args: { Path: '/proj/a.ts' } } });
+  assert.equal(ag2.cwd, '/proj');
+  assert.equal(ag2.tool_name, 'Edit');
+  assert.equal(ag2.tool_input.file_path, '/proj/a.ts');
+
+  const ws = normalizeTool('codex', 'write_stdin', { session_id: 1, chars: 'rm -rf /tmp/x\n' });
+  assert.equal(ws.name, 'Bash');
+  assert.match(ws.input.command, /rm -rf/);
+
+  const ps = normalizeAgentEvent({ session_id: 'cl1', hook_event_name: 'PreToolUse', tool_name: 'PowerShell', tool_input: { command: 'rd -r dist' } });
+  assert.equal(ps.tool_name, 'PowerShell');
+  assert.equal(ps.tool_input.command, 'rd -r dist');
 });

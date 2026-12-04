@@ -18,6 +18,8 @@ test('names the test runner a command starts', () => {
   assert.equal(testRunner('php artisan test --parallel'), 'php artisan test');
   assert.equal(testRunner('npm test 2>&1 | tail -20'), 'npm test');
   assert.equal(testRunner('npm run build && npm test'), 'npm test');
+  assert.equal(testRunner("powershell.exe -NoProfile -Command 'npm test'"), 'npm test');
+  assert.equal(testRunner('cmd.exe /c "npx vitest run"'), 'vitest');
 });
 
 test('leaves alone commands that only mention a test', () => {

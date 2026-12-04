@@ -22,9 +22,14 @@ const RUNNERS = [
 ];
 const PREFIX = /^(?:(?:\w+=\S*|timeout\s+\S+|time|nice|command|exec|npx|pnpx|bunx|pnpm\s+(?:exec|dlx)|yarn\s+dlx|uv\s+run|poetry\s+run|pipenv\s+run|bundle\s+exec)\s+)+/;
 
+const SHELL_WRAP = /^(?:(?:powershell(?:\.exe)?|pwsh(?:\.exe)?)\s+(?:-[A-Za-z]+\s+)*-(?:Command|c)\s+|cmd(?:\.exe)?\s+\/c\s+|(?:ba|z|da)?sh\s+-[a-z]*c\s+)(['"]?)([\s\S]*)\1$/i;
+
 /** The runner a command starts ('vitest', 'npm test', 'pytest'…), or null when it starts none. */
 export function testRunner(command) {
-  for (const part of String(command || '').split(/\s*(?:&&|\|\||;|\n)\s*/)) {
+  let raw = String(command || '').trim();
+  const wrap = SHELL_WRAP.exec(raw);
+  if (wrap) raw = wrap[2].trim();
+  for (const part of raw.split(/\s*(?:&&|\|\||;|\n)\s*/)) {
     const seg = part.trim().replace(PREFIX, '');
     if (!seg || /(?:^|\s)(?:--help|-h|--version|--list|--collect-only)(?=\s|$)/.test(seg)) continue;
     for (const [re, name] of RUNNERS) { const m = re.exec(seg); if (m) return name(m); }

@@ -85,7 +85,7 @@ export function createTranscripts({
       case 'Edit': case 'MultiEdit': return { type: 'edit', label: base(i.file_path), file: i.file_path };
       case 'NotebookEdit': return { type: 'edit', label: base(i.notebook_path) };
       case 'Write': return { type: 'write', label: base(i.file_path), file: i.file_path };
-      case 'Bash': return { type: 'bash', label: bashLabel(i), tr: !!i.description };
+      case 'Bash': case 'PowerShell': return { type: 'bash', label: bashLabel(i), tr: !!i.description };
       case 'WebSearch': return { type: 'web', label: clip(redact(oneLine(i.query)), 48) };
       case 'WebFetch': return { type: 'fetch', label: host(i.url) };
       case 'Agent': case 'Task': return { type: 'agent', label: i.subagent_type || 'agent', desc: clip(redact(oneLine(i.description)), 50) };
@@ -96,6 +96,7 @@ export function createTranscripts({
       case 'ToolSearch': return { type: 'skill', label: tr('server.tool.search') };
       default:
         if (name.startsWith('mcp__')) { const p = name.split('__'); return { type: 'mcp', label: clip(`${p[1]} · ${p.slice(2).join('__')}`, 40) }; }
+        if (name.startsWith('mcp_')) { const p = name.slice(4).split('_'); return { type: 'mcp', label: clip(p.length > 1 ? `${p[0]} · ${p.slice(1).join('_')}` : p[0], 40) }; }
         return { type: 'other', label: name || tr('server.tool.other') };
     }
   }

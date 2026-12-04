@@ -3,7 +3,7 @@
 // checks what a phone may answer. Patterns adapted from cubicle-crew (MIT, public/util.js). The key names the reason,
 // under perm.danger in the locales.
 export const DANGER = [
-  [/\brm\b(?=[^|;&\n]*(?:\s-\w*r|\s--recursive\b))(?=[^|;&\n]*(?:\s-\w*f|\s--force\b))|\brm\s+(?:-\w*r\b|--recursive\b)|\bfind\b[^|;&\n]*\s-delete\b|\bremove-item\b[^|;&\n]*\s-r(?:ecurse)?\b|\b(?:rmdir|rd)\b[^|;&\n]*\s\/s\b|\bdel\b[^|;&\n]*\s\/[fsq]\b/i, 'rmRf'],
+  [/\brm\b(?=[^|;&\n]*(?:\s-\w*r|\s--recursive\b))(?=[^|;&\n]*(?:\s-\w*f|\s--force\b))|\brm\s+(?:-\w*r\b|--recursive\b)|\bfind\b[^|;&\n]*\s-delete\b|\b(?:remove-item|ri|rd|rmdir|del|erase)\b[^|;&\n]*\s-r(?:ecurse)?\b|\b(?:rmdir|rd)\b[^|;&\n]*\s\/s\b|\bdel\b[^|;&\n]*\s\/[fsq]\b/i, 'rmRf'],
   [/\bgit\s+push\b[^|;&\n]*(?:\s(?:--force(?:-with-lease)?|-f\b|--delete\b)|\s\+[^\s]+)/i, 'gitPush'],
   [/\bgit\s+(?:reset\s+--hard|clean\s+-\w*f|branch\s+-D\b|filter-(?:branch|repo)\b|checkout\s+--\s+\.|restore\s+(?:--worktree\s+|--staged\s+)*\.)/, 'gitReset'],
   [/\b(?:terraform|tofu|pulumi)\s+(?:apply|destroy|up)\b/i, 'infra'],
