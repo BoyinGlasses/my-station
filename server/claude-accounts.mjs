@@ -336,14 +336,28 @@ export function createClaudeAccounts({
     for (const n of SHARED) {
       const from = path.join(claudeDir, n), to = path.join(dir, n);
       if (!fs.existsSync(from)) continue;
+      const bak = path.join(dir, 'settings.office-bak.json');
+      let renamedBak = false;
       try {
         let st = null; try { st = fs.lstatSync(to); } catch { /* not there */ }
         if (st?.isSymbolicLink()) continue;
-        if (st && n === 'settings.json' && officeOnly(to)) fs.renameSync(to, path.join(dir, 'settings.office-bak.json'));
+        if (st && n === 'settings.json' && officeOnly(to)) { fs.renameSync(to, bak); renamedBak = true; }
         else if (st && st.isDirectory() && !fs.readdirSync(to).length) fs.rmdirSync(to);
         else if (st) continue;
-        fs.symlinkSync(from, to, process.platform === 'win32' && fs.statSync(from).isDirectory() ? 'junction' : undefined);
-      } catch { /* left as it is */ }
+        const isDir = fs.statSync(from).isDirectory();
+        if (process.platform === 'win32' && !isDir) {
+          // Non-admin Windows throws EPERM on file symlinks; prefer NTFS hardlink (synced) with copy fallback.
+          try { fs.linkSync(from, to); }
+          catch { fs.copyFileSync(from, to); }
+        } else {
+          fs.symlinkSync(from, to, process.platform === 'win32' && isDir ? 'junction' : undefined);
+        }
+      } catch {
+        // Never leave a secondary account without its settings.json if linking failed.
+        if (renamedBak && !fs.existsSync(to) && fs.existsSync(bak)) {
+          try { fs.renameSync(bak, to); } catch { /* best effort restore */ }
+        }
+      }
     }
     try {
       const servers = JSON.parse(fs.readFileSync(ACCOUNT_FILE, 'utf8')).mcpServers, f = path.join(dir, '.claude.json'), acc = JSON.parse(fs.readFileSync(f, 'utf8'));
