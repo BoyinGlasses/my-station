@@ -58,15 +58,17 @@ import { createLiftService } from './lift-service.mjs';
 import { dataDir } from './data-dir.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PORT = Number(process.env.OFFICE_PORT) || 4310;
-// Only this Mac by default; `my-office start --lan` (or OFFICE_HOST=0.0.0.0) opens it to the home wifi.
-const HOST = process.env.OFFICE_HOST || '127.0.0.1';
+const envOf = (k) => process.env[`STATION_${k}`] ?? process.env[`OFFICE_${k}`];
+const PORT = Number(envOf('PORT')) || 4310;
+// Only this Mac by default; `my-station start --lan` (or STATION_HOST=0.0.0.0) opens it to the home wifi.
+const HOST = envOf('HOST') || '127.0.0.1';
 const HOME = os.homedir();
 // Claude Code's own config folder (CLAUDE_CONFIG_DIR moves it, as it does for Claude Code).
 const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude');
 const SESS_DIR = path.join(CLAUDE_DIR, 'sessions');
-// OFFICE_LOG: append the server's output to a file (the Windows sign-in script has nowhere else to put it)
-if (process.env.OFFICE_LOG) { const out = fs.createWriteStream(process.env.OFFICE_LOG, { flags: 'a' }); process.stdout.write = process.stderr.write = out.write.bind(out); }
+// STATION_LOG / OFFICE_LOG: append the server's output to a file (the Windows sign-in script has nowhere else to put it)
+const LOG_FILE = envOf('LOG');
+if (LOG_FILE) { const out = fs.createWriteStream(LOG_FILE, { flags: 'a' }); process.stdout.write = process.stderr.write = out.write.bind(out); }
 const DATA_DIR = dataDir(ROOT);   // tests and a second dev copy use their own
 const ACTION_LOG = path.join(DATA_DIR, 'actions.log');
 const PAGE_FILES = new Set(['/favicon.ico', '/icon.svg', '/apple-icon.png', '/opengraph-image.jpg', '/twitter-image.jpg', '/manifest.webmanifest', '/sw.js', '/icon-512.png']);   // (app/: the tab icons, the share card, the app on a phone's home screen; public/: its worker and big icon)
@@ -105,7 +107,7 @@ const tilde = (p) => (!p ? '' : p === HOME ? '~' : p.startsWith(HOME + path.sep)
 const { toVi, cached: viCached } = createTranslator({
   dataDir: DATA_DIR,
   redact,
-  enabled: () => !prefs.get('offlineMode') && (process.env.STATION_TRANSLATE === '1' || process.env.OFFICE_TRANSLATE === '1' || !!prefs.get('translate')),
+  enabled: () => !prefs.get('offlineMode') && (envOf('TRANSLATE') === '1' || !!prefs.get('translate')),
   lang: () => prefs.lang(),
   onTranslated: (from, to) => {
     for (const x of feed) { if (x.label === from) x.label = to; if (x.desc === from) x.desc = to; }
@@ -332,7 +334,8 @@ const rewriter = createRewriter({ claude: () => findClaude(), env: () => { const
 const claudeVersion = createClaudeVersion({ dataDir: DATA_DIR });   // (Claude Code's version on this computer, server/claude-version.mjs)
 const push = createPush({ dataDir: DATA_DIR, log: (l) => fsp.appendFile(ACTION_LOG, `${new Date().toISOString()} ${l}\n`).catch(() => {}) });
 // (tests only: a phone that "gets" pushes, each one written to this file as a line of JSON)
-if (process.env.OFFICE_PUSH_FAKE) Object.assign(push, { count: () => 1, notify: async (msg) => { await fsp.appendFile(process.env.OFFICE_PUSH_FAKE, `${JSON.stringify(msg)}\n`); return [201]; } });
+const PUSH_FAKE = envOf('PUSH_FAKE');
+if (PUSH_FAKE) Object.assign(push, { count: () => 1, notify: async (msg) => { await fsp.appendFile(PUSH_FAKE, `${JSON.stringify(msg)}\n`); return [201]; } });
 const QUICK_FILE = path.join(DATA_DIR, 'quick.json');   // the chat's quick commands, once you change them (shared by the Mac and the phones)
 const pushOut = (msg) => { if (push.count() && !officeFocused()) push.notify(msg).catch(() => {}); };
 
@@ -790,7 +793,7 @@ setInterval(() => {
 }, 30_000).unref();
 
 /* ---------- "Kho lịch sử" (server/vault.mjs) & "Phiếu điểm prompt" (server/prompt-report.mjs) ---------- */
-const vault = process.env.OFFICE_VAULT === '0' ? null : createVault({ dir: path.join(DATA_DIR, 'vault'), claudeDirs: () => [CLAUDE_DIR, ...getOtherDirs()], log: (s) => console.log(s) });
+const vault = envOf('VAULT') === '0' ? null : createVault({ dir: path.join(DATA_DIR, 'vault'), claudeDirs: () => [CLAUDE_DIR, ...getOtherDirs()], log: (s) => console.log(s) });
 if (vault) { setTimeout(() => vault.scan().catch(() => {}), 90_000).unref(); setInterval(() => vault.scan().catch(() => {}), 3 * 3600e3).unref(); }
 const vaultItem = (x) => ({ ...x, title: redact(x.title), first: redact(x.first), cwd: tilde(x.cwd), ...(x.snip && { snip: redact(x.snip) }) });
 async function vaultOut(q, mac) {
@@ -826,12 +829,12 @@ setInterval(async () => {
    switching by itself when the one in use runs out. Codex: its sign-in file (~/.codex/auth.json) swapped, a codex
    started after that uses the new account (the editor's panel: Reload Window). Antigravity IDE: its state database,
    written while the IDE is closed. OFFICE_AI_ACCOUNTS=0 turns both off. */
-const AI_OFF = process.env.OFFICE_AI_ACCOUNTS === '0';
+const AI_OFF = envOf('AI_ACCOUNTS') === '0';
 let aiTimer = null;
 const aiSoon = () => { clearTimeout(aiTimer); aiTimer = setTimeout(() => broadcast({ k: 'ai', ai: aiOut() }), 250); };
 const aiName = (a) => (a ? a.label || String(a.email || '').split('@')[0] || a.name || a.id : '');
 function openUrl(u) {
-  if (!/^https?:\/\//.test(u) || process.env.OFFICE_OPEN_URL === '0') return;   // (0: the tests, which never open a browser)
+  if (!/^https?:\/\//.test(u) || envOf('OPEN_URL') === '0') return;   // (0: the tests, which never open a browser)
   const [cmd, args] = process.platform === 'darwin' ? ['open', [u]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', u.replace(/&/g, '^&')]] : ['xdg-open', [u]];
   try { spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true }).unref(); } catch { /* the card has the link */ }
 }
@@ -841,7 +844,7 @@ async function procArgs() {
   const out = await new Promise((r) => execFile('ps', ['-axo', 'pid=,etime=,args='], { maxBuffer: 32 * 1024 * 1024, timeout: 10_000 }, (err, o) => r(err ? '' : o))), now = Date.now() / 1000;
   return out.split('\n').map((l) => /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(l)).filter(Boolean).map((m) => ({ pid: +m[1], start: Math.round(now - parseEtime(m[2])), args: m[3] }));
 }
-const codexPs = async () => (process.env.OFFICE_CODEX_PROCS === '0' ? [] : (await procArgs()).filter((p) => /codex/i.test(p.args)));
+const codexPs = async () => (envOf('CODEX_PROCS') === '0' ? [] : (await procArgs()).filter((p) => /codex/i.test(p.args)));
 const codex = AI_OFF ? null : createCodexAccounts({
   dir: path.join(DATA_DIR, 'codex'), seat: () => path.resolve(String(process.env.CODEX_HOME || path.join(os.homedir(), '.codex')).replace(/^~(?=$|[\\/])/, os.homedir())),
   bin: () => { const b = findCodex(); return b?.args?.[0] || b?.file || null; }, procs: codexPs, openUrl, log: (s) => console.log(s),
@@ -854,9 +857,9 @@ const codex = AI_OFF ? null : createCodexAccounts({
   },
 });
 // Antigravity's agent at a desk while its conversation file keeps changing; the 2 s tick rests it after 20 quiet seconds.
-if (!AI_OFF && process.env.OFFICE_AG_RUNS !== '0') watchAntigravity({
+if (!AI_OFF && envOf('AG_RUNS') !== '0') watchAntigravity({
   watching,
-  dirs: process.env.OFFICE_AG_DIRS?.split(path.delimiter) || ['antigravity', 'antigravity-ide'].map((d) => path.join(os.homedir(), '.gemini', d, 'conversations')),
+  dirs: envOf('AG_DIRS')?.split(path.delimiter) || ['antigravity', 'antigravity-ide'].map((d) => path.join(os.homedir(), '.gemini', d, 'conversations')),
   onActive: ({ id, dir, mtime }) => {
     const sid = `antigravity:${id}`, key = sidToKey.get(sid) || sid; let s = bySid(sid);
     // Do not clobber Office-managed ACP runs, pending approval states, or explicit Stop hooks.
@@ -873,7 +876,7 @@ if (!AI_OFF && process.env.OFFICE_AG_RUNS !== '0') watchAntigravity({
   },
 });
 // Antigravity quota: official read-only `agy usage --json` (cross-platform; Desktop 2.0 Hub removed state.vscdb).
-const AG_APP = process.env.STATION_AG_APP || process.env.OFFICE_AG_APP || 'Antigravity';
+const AG_APP = envOf('AG_APP') || 'Antigravity';
 const idleSeconds = () => new Promise((r) => execFile('ioreg', ['-c', 'IOHIDSystem', '-d', '4'], { timeout: 6000, maxBuffer: 8 * 1024 * 1024 }, (err, out) => r(err ? 0 : Number((/"HIDIdleTime" = (\d+)/.exec(String(out)) || [])[1] || 0) / 1e9)));
 const ag = AI_OFF ? null : createAntigravityUsage({
   bin: findAntigravity,
@@ -902,7 +905,7 @@ function panelOut() {
     words: { allow: tr('panel.bar.allow'), deny: tr('panel.bar.deny'), ide: tr('panel.bar.ide'), answer: tr('panel.bar.answer'), window: tr('panel.bar.window'), plan: tr('panel.bar.plan'), wait: tr('panel.bar.wait'), done: tr('panel.bar.done'), open: tr('panel.open3d'), list: tr('panel.open2d'), quit: tr('panel.bar.quit'), off: tr('panel.offline') } };
 }
 const MENUBAR_APP = path.join(DATA_DIR, 'menubar', 'My Office.app');
-if (process.platform === 'darwin' && process.env.OFFICE_MENUBAR !== '0' && fs.existsSync(MENUBAR_APP)) {
+if (process.platform === 'darwin' && envOf('MENUBAR') !== '0' && fs.existsSync(MENUBAR_APP)) {
   execFile('pgrep', ['-f', 'My Office.app/Contents/MacOS/MyOfficeBar'], (err) => { if (err) execFile('open', ['-g', MENUBAR_APP, '--args', String(PORT)], () => {}); });
 }
 codex?.start(); ag?.start();
@@ -1717,9 +1720,9 @@ const server = http.createServer((req, res) => {
 // Next.js renders the page and bundles the office's code: `--dev` runs it with Turbopack and hot reload, otherwise it
 // serves the production build made by `npm run build`.
 const DEV = process.argv.includes('--dev');
-const NO_NEXT = process.env.OFFICE_NO_NEXT === '1';
+const NO_NEXT = envOf('NO_NEXT') === '1';
 // this build's id: a page from an older one (the office was updated and restarted) loads the new one by itself
-const BUILD = (() => { try { return fs.readFileSync(path.join(ROOT, process.env.OFFICE_DIST_DIR || '.next', 'BUILD_ID'), 'utf8').trim(); } catch { return ''; } })();
+const BUILD = (() => { try { return fs.readFileSync(path.join(ROOT, envOf('DIST_DIR') || '.next', 'BUILD_ID'), 'utf8').trim(); } catch { return ''; } })();
 // the lift's servicing for the first minutes after a start, longer on a new build (server/lift-service.mjs: a scene)
 const liftService = createLiftService({ dataDir: DATA_DIR, build: BUILD, version: (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || ''; } catch { return ''; } })() });
 let nextHandle = (_req, res) => { res.writeHead(503).end('UI disabled'); };
