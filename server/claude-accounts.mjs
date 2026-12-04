@@ -163,7 +163,7 @@ export function createClaudeAccounts({
   }
 
   function fetchPlanUsage(force = false) {
-    if (process.env.OFFICE_USAGE === '0') return Promise.resolve();
+    if ((process.env.STATION_USAGE ?? process.env.OFFICE_USAGE) === '0') return Promise.resolve();
     if (Date.now() < usageWait || (!force && planLimits?.source === 'api' && Date.now() - planLimits.at < 110_000)) return Promise.resolve();
     return (planBusy ??= (async () => {
       const login = await osAdapter.claudeLogin();
@@ -190,7 +190,7 @@ export function createClaudeAccounts({
   }
 
   function fetchOtherUsage(dir, force = false) {
-    if (process.env.OFFICE_USAGE === '0') return Promise.resolve();
+    if ((process.env.STATION_USAGE ?? process.env.OFFICE_USAGE) === '0') return Promise.resolve();
     const o = others.get(dir) || {}; others.set(dir, o);
     if ((!force && o.at && Date.now() - o.at < 290_000) || otherBusy.has(dir)) return Promise.resolve();
     const job = (async () => {
@@ -248,7 +248,7 @@ export function createClaudeAccounts({
 
   function scanAccounts() {
     const h = userHome, found = new Set();
-    for (const d of String(process.env.OFFICE_CLAUDE_DIRS || '').split(path.delimiter).filter(Boolean)) found.add(path.resolve(d.replace(/^~(?=$|[\\/])/, h)));
+    for (const d of String(process.env.STATION_CLAUDE_DIRS ?? process.env.OFFICE_CLAUDE_DIRS ?? '').split(path.delimiter).filter(Boolean)) found.add(path.resolve(d.replace(/^~(?=$|[\\/])/, h)));
     try { for (const e of fs.readdirSync(h, { withFileTypes: true })) if (/^\.claude-./.test(e.name) && (e.isDirectory() || e.isSymbolicLink())) found.add(path.join(h, e.name)); } catch { /* no home */ }
     const next = [...found].filter((d) => path.resolve(d) !== path.resolve(claudeDir) && loggedIn(d)).sort();
     if (next.join('|') !== otherDirs.join('|')) {
