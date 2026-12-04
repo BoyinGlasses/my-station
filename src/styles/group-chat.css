@@ -199,7 +199,10 @@
 .zc-task-in:focus { border-color: var(--zc-blue); }
 .zc-model { min-width: 0; max-width: 220px; box-sizing: border-box; padding: 7px 9px; border: 1px solid #D6DBE3; border-radius: 8px; font: inherit; font-size: 13px; color: var(--zc-ink); }
 .zc-model[hidden] { display: none; }
-.zc-model-list { min-width: 0; max-width: 220px; padding: 7px; border: 1px solid #D6DBE3; border-radius: 8px; font: inherit; font-size: 13px; }
+.zc-model-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.zc-model-filter { min-width: 0; width: 140px; padding: 6px 8px; border: 1px solid #D6DBE3; border-radius: 8px; font: inherit; font-size: 12px; color: var(--zc-ink); }
+.zc-model-filter[hidden] { display: none; }
+.zc-model-list { min-width: 0; max-width: 240px; padding: 7px; border: 1px solid #D6DBE3; border-radius: 8px; font: inherit; font-size: 13px; }
 .zc-model-list[hidden] { display: none; }
 .zc-task-tools { display: flex; gap: 8px; }
 .zc-task-tool { all: unset; display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 20px; background: #EAEDF0; font-size: 14px; font-weight: 500; cursor: pointer; }
