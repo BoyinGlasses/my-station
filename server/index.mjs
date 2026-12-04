@@ -843,11 +843,10 @@ setInterval(async () => {
   if (r?.ok && r.now.n >= 10) chat.system(tr('chat.report.monday', { pct: r.now.pct, delta: delta(r.now.pct, r.prev.pct) || '–', n: r.now.n }));
 }, 30 * 60e3).unref();
 
-/* ---------- the other AI tools' accounts: Codex and Antigravity IDE (server/codex-accounts.mjs, antigravity-accounts.mjs) ----------
-   Their accounts in the plan card under Claude's: each one's usage, which one is in use, adding one, using another, and
-   switching by itself when the one in use runs out. Codex: its sign-in file (~/.codex/auth.json) swapped, a codex
-   started after that uses the new account (the editor's panel: Reload Window). Antigravity IDE: its state database,
-   written while the IDE is closed. OFFICE_AI_ACCOUNTS=0 turns both off. */
+/* ---------- the other AI tools' accounts: Codex (server/codex-accounts.mjs) and read-only Antigravity quota (server/antigravity-usage.mjs) ----------
+   Their usage in the plan card under Claude's. Codex: its sign-in file (~/.codex/auth.json) swapped, a codex
+   started after that uses the new account (the editor's panel: Reload Window). Antigravity: read-only quota via
+   `agy usage --json`. STATION_AI_ACCOUNTS=0 (or OFFICE_AI_ACCOUNTS=0) turns both off. */
 const AI_OFF = envOf('AI_ACCOUNTS') === '0';
 let aiTimer = null;
 const aiSoon = () => { clearTimeout(aiTimer); aiTimer = setTimeout(() => broadcast({ k: 'ai', ai: aiOut() }), 250); };
