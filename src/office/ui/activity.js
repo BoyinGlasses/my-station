@@ -198,7 +198,7 @@ function renderRail() {
     setSpark(r.spark, sparkOf(s.id));
     const u = s.usage, f = u ? Math.min(1, u.ctx / u.ctxMax) : 0;
     r.ctx.hidden = !u; r.ctxB.style.width = `${Math.round(f * 100)}%`; r.ctxB.className = f > 0.85 ? 'hi' : f > 0.6 ? 'mid' : '';
-    r.ctx.title = u ? tr('activity.ctxTitle', { used: fmtTok(u.ctx), max: fmtTok(u.ctxMax), cost: fmtUsd(u.cost) }) : '';
+    r.ctx.title = u ? tr('activity.ctxTitle', { used: fmtTok(u.ctx), max: fmtTok(u.ctxMax), cost: typeof u.cost === 'number' ? fmtUsd(u.cost) : '–' }) : '';
     const subsNow = s.subs || [];
     const sig = subsNow.map((x) => `${x.id}:${x.last?.label || ''}:${x.desc}`).join('|');
     if (sig !== r.subSig) { r.subSig = sig; r.subList.replaceChildren(...subsNow.map((x) => subRow(s, x))); }
