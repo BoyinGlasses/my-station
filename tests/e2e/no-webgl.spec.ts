@@ -8,7 +8,7 @@ test('@smoke R10: no-WebGL fallback stays in 2D without infinite retry loop or c
     localStorage.setItem('office-tips', 'seen');
     localStorage.removeItem('office-lite');
     const orig = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function (type: string, ...args: unknown[]) {
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...args: unknown[]) {
       if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') return null;
       return orig.apply(this, [type, ...args] as Parameters<typeof orig>);
     } as typeof orig;
