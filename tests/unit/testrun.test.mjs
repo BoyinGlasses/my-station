@@ -19,7 +19,11 @@ test('names the test runner a command starts', () => {
   assert.equal(testRunner('npm test 2>&1 | tail -20'), 'npm test');
   assert.equal(testRunner('npm run build && npm test'), 'npm test');
   assert.equal(testRunner("powershell.exe -NoProfile -Command 'npm test'"), 'npm test');
+  assert.equal(testRunner('powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "npm test"'), 'npm test');
+  assert.equal(testRunner("pwsh -ep Bypass -WorkingDirectory 'C:\\my app' -c 'npx vitest run'"), 'vitest');
+  assert.equal(testRunner('powershell -WindowStyle Hidden -NonInteractive -Command "node --test"'), 'node --test');
   assert.equal(testRunner('cmd.exe /c "npx vitest run"'), 'vitest');
+  assert.equal(testRunner('cmd.exe /d /s /c "npx vitest run"'), 'vitest');
 });
 
 test('leaves alone commands that only mention a test', () => {
