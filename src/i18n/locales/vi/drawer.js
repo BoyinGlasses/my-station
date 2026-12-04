@@ -8,7 +8,7 @@ export default {
   sessionGone: 'Phiên này không còn mở nữa (server đã khởi động lại hoặc phiên đã đóng).',
   opened: 'Đã mở {app}.',
   openFailed: 'Không mở được.',
-  unreachable: 'Không gửi được tới My Office.',
+  unreachable: 'Không gửi được tới My Station.',
   openWindow: 'Mở cửa sổ',
   openWindowTerminal: 'Mở cửa sổ terminal',
   openWindowIde: 'Mở cửa sổ IDE',
@@ -90,7 +90,7 @@ export default {
   subDoneMeta: '{steps} · bắt đầu {time}',
   groupWorking: 'Đang làm ({n})',
   groupDone: 'Vừa xong',
-  noActivity: 'Phiên này chưa có hoạt động nào từ khi My Office chạy.',
+  noActivity: 'Phiên này chưa có hoạt động nào từ khi My Station chạy.',
   latest: 'Mới nhất',
   pins: {
     tab: 'Ghi nhớ', tabN: 'Ghi nhớ ({n})',

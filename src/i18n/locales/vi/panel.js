@@ -28,5 +28,5 @@ export default {
   sessions: 'Phiên',
   mac: { title: '{Mac}' },
   noSessions: 'Chưa mở phiên Claude nào. Mở một phiên là hiện ở đây.',
-  offline: 'Văn phòng chưa chạy. Bật bằng lệnh: my-office start',
+  offline: 'Văn phòng chưa chạy. Bật bằng lệnh: my-station start',
 };

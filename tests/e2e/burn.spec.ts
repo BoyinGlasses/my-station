@@ -38,7 +38,7 @@ test('before any numbers: an honest empty state that says what to do', async ({ 
   await page.goto('/?burn&layout=cozy');
   await expect(page.locator('#dr-burn')).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('#burn-body .bn-empty')).toContainText('No numbers yet');
-  await expect(page.locator('#burn-body .bn-empty code')).toHaveText('my-office install');
+  await expect(page.locator('#burn-body .bn-empty code')).toHaveText('my-station install');
   await page.click('#dr-burn [data-close]');
   await expect(page.locator('#dr-burn')).toBeHidden();
   expect(errors).toEqual([]);

@@ -106,7 +106,7 @@ export default {
     demo: 'เดโม: ไม่มีอะไรเกิดขึ้นบน {mac} จริง',
     done: 'เสร็จแล้ว',
     failed: 'ทำไม่ได้',
-    unreachable: 'ติดต่อ My Office ไม่ได้',
+    unreachable: 'ติดต่อ My Station ไม่ได้',
   },
   verb: {
     stop: 'หยุด',

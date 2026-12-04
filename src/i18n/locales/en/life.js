@@ -75,7 +75,7 @@ export default {
     sign: 'UNDER MAINTENANCE',
     sorry: 'Sorry for the inconvenience',
     stickerHead: 'INSPECTED',
-    stickerWhat: 'My Office v{version}',
+    stickerWhat: 'My Station v{version}',
     stickerDate: 'Date {date}',
     stickerNo: 'No. {no}',
     tech: 'Lift technician',

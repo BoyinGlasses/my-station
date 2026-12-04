@@ -1,7 +1,7 @@
 // โครงหน้าเว็บ แยกตามคอมโพเนนต์
 export default {
   meta: {
-    title: 'My Office: ออฟฟิศ 3D สำหรับ session ของ Claude Code',
+    title: 'My Station: ออฟฟิศ 3D สำหรับ session ของ Claude Code',
     description: 'แต่ละ session ของ Claude Code คือตัวละครหนึ่งตัวที่นั่งทำงานในออฟฟิศ 3D อนุมัติสิทธิ์ ดู RAM และลิมิตแพลน และดูว่า agent แต่ละตัวทำอะไรอยู่ ฟรีและเป็นโอเพนซอร์ส',
   },
   ranges: {

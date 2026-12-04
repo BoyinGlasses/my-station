@@ -28,6 +28,6 @@ export default {
   tipClick: 'Bấm để xem lại lúc này',
   demoNoReplay: 'Bản demo chưa xem lại được. Mở bản thật để xem lại các phiên của bạn.',
   csvHead: 'Phiên,Trợ lý,Bắt đầu,Kết thúc,Giây,Loại,Nội dung',
-  csvFile: 'my-office-dong-thoi-gian-{day}.csv',
+  csvFile: 'my-station-dong-thoi-gian-{day}.csv',
   csvSaved: 'Đã lưu {n} dòng vào thư mục Tải về.',
 };

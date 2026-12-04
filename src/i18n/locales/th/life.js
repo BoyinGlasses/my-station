@@ -70,7 +70,7 @@ export default {
     sign: 'กำลังซ่อมบำรุง',
     sorry: 'ขออภัยในความไม่สะดวก',
     stickerHead: 'ตรวจแล้ว',
-    stickerWhat: 'My Office v{version}',
+    stickerWhat: 'My Station v{version}',
     stickerDate: 'วันที่ {date}',
     stickerNo: 'เลขที่ {no}',
     tech: 'ช่างลิฟต์',

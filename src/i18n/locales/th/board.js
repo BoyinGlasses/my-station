@@ -28,7 +28,7 @@ export default {
   addLabel: 'เพิ่มงาน',
   add: 'เพิ่ม',
   saveFailed: 'บันทึกไม่ได้',
-  saveOffline: 'บันทึกไม่ได้: ขาดการเชื่อมต่อกับ My Office',
+  saveOffline: 'บันทึกไม่ได้: ขาดการเชื่อมต่อกับ My Station',
   demo: {
     d1: 'ตอบอีเมลลูกค้าเรื่องราคา',
     d2: 'รีวิว PR ตะกร้าสินค้า',

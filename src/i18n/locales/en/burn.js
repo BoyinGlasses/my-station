@@ -14,10 +14,10 @@ export default {
   peekEmpty: 'What eats your plan?',
   // the empty states: nothing set up / set up, waiting / your own collector / nothing today
   empty: {
-    none: 'No numbers yet: run `my-office install` again, then open a new Claude Code session.',
+    none: 'No numbers yet: run `my-station install` again, then open a new Claude Code session.',
     noneWhy: 'The office reads Claude Code\'s own usage numbers (OpenTelemetry), sent to this computer only; prompts stay hidden. Install adds them to ~/.claude/settings.json and uninstall takes them out.',
     waiting: 'Switched on, waiting for numbers: open a new Claude Code session (one already open keeps its old settings) and send a message. Counters arrive once a minute.',
-    theirs: "Claude Code's telemetry goes to a collector of your own, so the office left it alone. Add the office as a second exporter there: `my-office install` prints how.",
+    theirs: "Claude Code's telemetry goes to a collector of your own, so the office left it alone. Add the office as a second exporter there: `my-station install` prints how.",
     range: { today: 'Nothing spent today yet.', '7d': 'Nothing spent in the last 7 days.' },
   },
   hero: { label: 'Cost at API prices', plan: '≈ {pct} of your weekly limit', planTitle: 'Your weekly limit is {used} used; the office counted {usd} since that week began, so 1 USD ≈ {rate} of the week (approximate: whole days).' },
@@ -26,7 +26,7 @@ export default {
   who: { title: 'Who eats the most', note: 'A request can use an MCP server, a skill and a subagent at once, so these overlap.', plain: 'Claude on its own (no MCP, skill or subagent)', none: 'No MCP server, skill, plugin or subagent used in this period: it all went to Claude itself.' },
   kind: { mcp: 'MCP', skill: 'Skill', plugin: 'Plugin', agent: 'Subagent' },
   hidden: 'name hidden',
-  hiddenTip: 'Claude Code hides the names of servers, skills and agents you added yourself unless OTEL_LOG_TOOL_DETAILS=1 (my-office install sets it; --no-otel-names leaves it off).',
+  hiddenTip: 'Claude Code hides the names of servers, skills and agents you added yourself unless OTEL_LOG_TOOL_DETAILS=1 (my-station install sets it; --no-otel-names leaves it off).',
   byModel: 'By model',
   bySource: 'By source',
   source: { main: 'Main conversation', subagent: 'Subagents', auxiliary: 'Background work', auxTip: 'Requests Claude Code makes on its own, such as compacting the context' },

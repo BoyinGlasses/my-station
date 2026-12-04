@@ -60,5 +60,5 @@ export default {
   demoDone: '{done} (เดโม)',
   expired: 'คำขอนี้หมดอายุแล้ว',
   sent: 'ส่งแล้ว',
-  unreachable: 'ติดต่อ My Office ไม่ได้',
+  unreachable: 'ติดต่อ My Station ไม่ได้',
 };

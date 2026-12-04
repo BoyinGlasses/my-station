@@ -28,5 +28,5 @@ export default {
   sessions: 'Session',
   mac: { title: '{Mac}' },
   noSessions: 'ยังไม่มี session ของ Claude เปิดอยู่ เปิดสักอันแล้วจะขึ้นตรงนี้',
-  offline: 'ออฟฟิศไม่ได้เปิดอยู่ เริ่มด้วยคำสั่ง: my-office start',
+  offline: 'ออฟฟิศไม่ได้เปิดอยู่ เริ่มด้วยคำสั่ง: my-station start',
 };

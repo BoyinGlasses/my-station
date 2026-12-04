@@ -29,6 +29,6 @@ export default {
   tipClick: 'คลิกเพื่อเล่นย้อนหลังช่วงนี้',
   demoNoReplay: 'เดโมยังเล่นย้อนหลังไม่ได้ เปิดออฟฟิศจริงเพื่อดู session ของคุณย้อนหลัง',
   csvHead: 'Session,Subagent,เริ่ม,จบ,วินาที,ประเภท,รายละเอียด',
-  csvFile: 'my-office-timeline-{day}.csv',
+  csvFile: 'my-station-timeline-{day}.csv',
   csvSaved: { one: 'บันทึก {n} แถวไว้ในโฟลเดอร์ Downloads แล้ว', other: 'บันทึก {n} แถวไว้ในโฟลเดอร์ Downloads แล้ว' },
 };

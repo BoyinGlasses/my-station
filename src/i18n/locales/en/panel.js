@@ -29,5 +29,5 @@ export default {
   sessions: 'Sessions',
   mac: { title: '{Mac}' },
   noSessions: 'No Claude session open. Start one and it shows here.',
-  offline: "The office isn't running. Start it with: my-office start",
+  offline: "The office isn't running. Start it with: my-station start",
 };

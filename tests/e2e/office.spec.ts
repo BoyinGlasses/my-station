@@ -125,7 +125,7 @@ test('photo mode hides the panels and saves a PNG', async ({ page }) => {
   await expect(page.locator('#photo-bar')).toBeVisible();
   await expect(page.locator('.topbar')).toBeHidden();
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#ph-shoot')]);
-  expect(download.suggestedFilename()).toMatch(/^my-office-.*\.png$/);
+  expect(download.suggestedFilename()).toMatch(/^my-station-.*\.png$/);
   await page.keyboard.press('Escape');
   await expect(page.locator('.topbar')).toBeVisible();
   expect(errors).toEqual([]);
@@ -142,7 +142,7 @@ test('a vertical 15-second clip with its music: 1080 × 1920, a sound track', as
   await expect(page.locator('[data-clip-shape="tall"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#ph-music')).toHaveAttribute('aria-pressed', 'true');
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 90_000 }), page.click('#ph-clip')]);
-  expect(download.suggestedFilename()).toMatch(/^my-office-clip-.*-9x16\.(mp4|webm)$/);
+  expect(download.suggestedFilename()).toMatch(/^my-station-clip-.*-9x16\.(mp4|webm)$/);
   const bytes = fs.readFileSync(await download.path());
   expect(bytes.includes('mp4a') || bytes.includes('A_OPUS')).toBe(true);   // (an AAC or Opus track: the music)
   const size = await page.evaluate(async (b64) => {
@@ -169,7 +169,7 @@ test('the group chat: people post, a poll, @ someone and they answer, a reply, r
   await page.click('#btn-chat');
   const zc = page.locator('#zchat');
   await expect(zc).toBeVisible();
-  await expect(zc.locator('.zc-title b')).toHaveText('My Office team');
+  await expect(zc.locator('.zc-title b')).toHaveText('My Station team');
   await expect(zc.locator('.zc-sub')).toContainText('members');
   // a poll (pinned): you vote
   await page.evaluate(() => (window as unknown as { __office: Chat }).__office.chatEngine().poll('reception', 'Lunch?', ['Phở', 'Bún bò', 'Cơm tấm']));

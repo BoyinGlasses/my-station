@@ -1,6 +1,6 @@
 // แชตกลุ่มของบริษัท (ส่วนแรก): หน้าต่าง การ์ด และปุ่มต่างๆ
 export default {
-  group: 'ทีม My Office',
+  group: 'ทีม My Station',
   open: 'แชตทีม',
   openTitle: 'แชตกลุ่มของบริษัท: ทุกคนโพสต์ว่ากำลังทำอะไร (อยู่บนเครื่องนี้เท่านั้น ไม่ถูกส่งไปหา Claude)',
   members: 'สมาชิก {n} คน',
@@ -14,7 +14,7 @@ export default {
   yesterday: 'เมื่อวาน',
   claudeTag: 'Claude',
   notifyBar: '🔔 เปิดการแจ้งเตือนเพื่อรู้ทันทีเมื่อ Claude ตอบ แม้จะล็อกจออยู่',
-  notifyBarInstall: '🔔 อยากรู้ตอน Claude ตอบไหม? เพิ่ม My Office ลงหน้าจอโฮมก่อน',
+  notifyBarInstall: '🔔 อยากรู้ตอน Claude ตอบไหม? เพิ่ม My Station ลงหน้าจอโฮมก่อน',
   notifyBarBtn: 'เปิด',
   conv: { open: 'ดูบทสนทนาทั้งหมด', back: 'กลับไปที่กลุ่ม', gone: 'บทสนทนานี้ไม่ได้เปิดอยู่บนเครื่องแล้ว', summary: '📄 สรุปสิ่งที่เกิดขึ้นก่อนหน้า (แตะเพื่ออ่าน)' },
   quick: {

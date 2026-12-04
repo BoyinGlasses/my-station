@@ -45,7 +45,7 @@ export default {
   sessions: { one: '{n} session', other: '{n} session' },
   subsRunning: { one: 'subagent ทำงานอยู่ {n} ตัว', other: 'subagent ทำงานอยู่ {n} ตัว' },
   noSessions: 'ยังไม่มี session',
-  docTitle: '({n}) ตาคุณแล้ว · My Office',
+  docTitle: '({n}) ตาคุณแล้ว · My Station',
   live: {
     on: 'กำลังรับข้อมูล',
     off: 'ขาดการเชื่อมต่อ กำลังลองใหม่…',

@@ -32,6 +32,6 @@ export default {
   demoNoReplay: "The demo can't replay yet. Open the real office to replay your sessions.",
   // the CSV export
   csvHead: 'Session,Subagent,Start,End,Seconds,Kind,Details',
-  csvFile: 'my-office-timeline-{day}.csv',
+  csvFile: 'my-station-timeline-{day}.csv',
   csvSaved: { one: 'Saved {n} row to your Downloads folder.', other: 'Saved {n} rows to your Downloads folder.' },
 };
