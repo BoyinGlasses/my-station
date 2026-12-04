@@ -47,9 +47,10 @@ export function openSession(id, opts = {}) {
 export function closeSession() { state.selectedId = null; state.subView = null; drS.hidden = true; goView('home'); queueUi(); }
 export function renderSessionHead() {
   const s = sessions.get(state.selectedId); if (!s) return;
+  const isClaude = agentOf(s) === 'claude';
   $('ds-dot').style.background = colorOf(s);
   $('ds-name').textContent = dn(s);
-  $('ds-dir').textContent = s.origin ? `${s.dir} · ${s.origin}` : s.dir;
+  $('ds-dir').textContent = [isClaude ? '' : AGENT_NAME[agentOf(s)], s.dir, s.origin].filter(Boolean).join(' · ');
   drawDrawerCache();   // (its prompt cache: warm for how long, or cold)
   const st = $('ds-status'); st.textContent = STATUS_LABEL[s.status]; st.dataset.status = s.status;
   $('ds-read').textContent = s.counts?.read ?? 0; $('ds-edit').textContent = s.counts?.edit ?? 0; $('ds-cmd').textContent = s.counts?.cmd ?? 0;
@@ -59,7 +60,9 @@ export function renderSessionHead() {
   $('ds-cost').textContent = u ? fmtUsd(u.cost) : '–'; $('ds-cost').parentElement.title = tr('drawer.priceNote');
   const n = s.subs?.length || 0;
   $('tab-subs').textContent = n ? tr('drawer.tabSubsN', { n }) : tr('drawer.tabSubs');
-  pinsLabel(s);
+  const pinsTab = $('tab-pins');
+  if (pinsTab) { pinsTab.hidden = !isClaude; if (!isClaude && tab === 'pins') setTab('chat'); }
+  if (isClaude) pinsLabel(s);
   if (actionsSig(s) !== drawnSig) renderActions();   // (it came to rest, went to work, or moved to another account)
 }
 export async function openWindowOf(s) {

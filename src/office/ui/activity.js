@@ -236,11 +236,12 @@ export function renderHud() {
   const waiting = list.filter((s) => s.status === 'wait').length;
   const subCount = list.reduce((a, s) => a + (s.subs?.length || 0), 0);
   $('active-count').textContent = list.length ? tr('activity.sessions', { n: list.length }) + (subCount ? ` · ${tr('activity.subsRunning', { n: subCount })}` : '') : tr('activity.noSessions');
+  const hasCost = list.some((s) => s.usage && typeof s.usage.cost === 'number');
   $('feed-stats').replaceChildren(...KPIS.map(([k, ic]) => {
     const label = tr(`activity.kpi.${k}`);
     const d = el('div', k === 'cost' ? 'kpi kpi--cost' : 'kpi'), i = el('span', 'kpi-ic'); i.append(icon(ic));
-    const b = el('b', null, k === 'cost' ? fmtUsd(list.reduce((a, s) => a + (s.usage?.cost || 0), 0)) : num(state.stats[k] || 0));
-    if (k === 'cost') b.prepend(el('small', null, '≈'));   // (an estimate: the list price, not a bill)
+    const b = el('b', null, k === 'cost' ? (hasCost ? fmtUsd(list.reduce((a, s) => a + (s.usage?.cost || 0), 0)) : '–') : num(state.stats[k] || 0));
+    if (k === 'cost' && hasCost) b.prepend(el('small', null, '≈'));   // (an estimate: the list price, not a bill)
     d.append(i, b, el('span', null, label)); d.title = k === 'cost' ? tr('activity.costTitle') : tr('activity.kpiToday', { label });
     return d;
   }));

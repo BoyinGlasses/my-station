@@ -18,7 +18,33 @@ export function buildTimeline(items, from, to) {
   const rows = new Map(), keyMap = new Map();
   const keyOf = (sess) => keyMap.get(sess) || sess;
   const row = (sess, agent, name, sid = null) => {
-    if (!agent && (sid || !keyMap.has(sess))) keyMap.set(sess, sid || sess);
+    if (!agent && sid) {
+      const prevKey = keyMap.get(sess);
+      if (prevKey && prevKey !== sid && rows.has(prevKey)) {
+        // Session acquired its stable sid after earlier events were keyed by sess id: migrate row(s) without splitting.
+        const old = rows.get(prevKey);
+        const existing = rows.get(sid);
+        if (existing) {
+          existing.spans = [...old.spans, ...existing.spans].sort((a, b) => a[0] - b[0]);
+          existing.marks = [...old.marks, ...existing.marks].sort((a, b) => a[0] - b[0]);
+          if (!existing.cur && old.cur) existing.cur = old.cur;
+          rows.delete(prevKey);
+        } else {
+          old.key = sid;
+          rows.delete(prevKey);
+          rows.set(sid, old);
+        }
+        for (const [k, r] of [...rows.entries()]) {
+          if (k.startsWith(prevKey + '|')) {
+            const nk = sid + k.slice(prevKey.length);
+            rows.delete(k); r.key = nk; rows.set(nk, r);
+          }
+        }
+      }
+      keyMap.set(sess, sid);
+    } else if (!agent && !keyMap.has(sess)) {
+      keyMap.set(sess, sess);
+    }
     const key = agent ? `${keyOf(sess)}|${agent}` : keyOf(sess);
     let r = rows.get(key);
     if (!r) rows.set(key, (r = { key, sess, agent: agent || null, name: name || (agent ? '' : 'claude'), spans: [], marks: [], cur: null, desk: -1 }));

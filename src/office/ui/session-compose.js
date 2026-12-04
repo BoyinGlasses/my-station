@@ -81,7 +81,12 @@ async function steer(m) {
   const s = sessions.get(state.selectedId), sid = sids.get(state.selectedId); if (!s || !sid) return;
   m.st = 'send'; drawSent();
   const r = await post('/api/tasks/steer', { sid, text: m.text });
-  if (r?.ok) { m.st = 'done'; m.text = `💬 ${m.text}`; toast(tr('chat.steer.sent', { name: dn(s) || 'Claude' })); onDone(); }
+  if (r?.ok) {
+    m.st = 'done';
+    m.text = r.how === 'later' ? `🕒 ${m.text}` : `💬 ${m.text}`;
+    toast(r.how === 'later' ? (r.message || `${dn(s) || 'Agent'}: queued for next turn`) : tr('chat.steer.sent', { name: dn(s) || 'Agent' }));
+    onDone();
+  }
   else { m.st = 'fail'; m.note = r?.message || tr('drawer.unreachable'); }
   drawSent();
 }

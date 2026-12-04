@@ -236,7 +236,9 @@ function row(m, prev, nextM) {
   bub.append(content(m));
   // the newest answer from a conversation ending in "A) … B) …": one tap sends that choice back to it
   // (a new conversation's answers come from "__claude", before it has a person: they go back to the conversation you chose)
-  const generic = m.from === `__${m.tag}`, sess = !nextM && !m.recalled && agentAnswer(m.tag) && m.kind === 'text' && (generic ? target : sessions.get(m.from)), picks = (sess?.sid || sess?.dir) && !DEMO_CHAT ? quickChoices(m.text) : [];
+  const generic = m.from === `__${m.tag}`;
+  const targetMatchesTag = target && (target.agent || sessions.get(target.id)?.agent || 'claude') === (m.tag || 'claude');
+  const sess = !nextM && !m.recalled && agentAnswer(m.tag) && m.kind === 'text' && (generic ? (targetMatchesTag ? target : null) : sessions.get(m.from)), picks = (sess?.sid || sess?.dir) && !DEMO_CHAT ? quickChoices(m.text) : [];
   if (picks.length) {
     const bar = el('div', 'zc-choices');
     for (const p of picks) {
@@ -555,8 +557,9 @@ function drawCoach() {
   for (const [k, fn] of CHIPS[hint.id]) chips.append(chip(k, tr(`chat.coach.chip.${k}`), () => { done(); fn(hint); }));
   x.addEventListener('click', done);
   coachEl.replaceChildren(el('i', 'zc-coach-ic', '💡'), el('span', 'zc-coach-t', tr(`chat.coach.${hint.id}`, { phrase: hint.phrase || '', n: hint.n || 2 })), x, chips);
-  // the rewrite on a line of its own under the chips, in violet: it is the one that asks Claude (and spends a little)
-  if (text.trim()) { const ai = chip('rewrite', tr('chat.coach.rewrite'), rewrite, 'zc-coach-ai'); ai.title = tr('chat.coach.rewriteTitle'); coachEl.append(ai); }
+  // the rewrite on a line of its own under the chips, in violet: Claude-only prompt rewriter
+  const targetAgent = target?.agent || sessions.get(target?.id)?.agent || 'claude';
+  if (text.trim() && targetAgent === 'claude') { const ai = chip('rewrite', tr('chat.coach.rewrite'), rewrite, 'zc-coach-ai'); ai.title = tr('chat.coach.rewriteTitle'); coachEl.append(ai); }
 }
 // "✨ Viết lại cho rõ": the input waits (read-only) while Claude rewrites it; what you wrote comes back with "Hoàn tác"
 async function rewrite(btn) {
