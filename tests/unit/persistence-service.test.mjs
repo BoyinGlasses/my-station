@@ -8,15 +8,17 @@ import { serviceEnv, serviceFor } from '../../bin/service.mjs';
 import { createPrefs } from '../../server/prefs.mjs';
 import { createTrophies } from '../../server/trophies.mjs';
 
-test('serviceEnv persists OFFICE_PORT alongside OFFICE_HOST', () => {
+test('serviceEnv persists STATION_* and legacy OFFICE_* port and host', () => {
   assert.deepEqual(serviceEnv({ host: '127.0.0.1', port: 4555 }), {
+    STATION_HOST: '127.0.0.1',
+    STATION_PORT: '4555',
     OFFICE_HOST: '127.0.0.1',
     OFFICE_PORT: '4555',
     NODE_ENV: 'production',
   });
 });
 
-test('Windows startup script preserves OFFICE_PORT', { skip: process.platform !== 'win32' }, async () => {
+test('Windows startup script preserves STATION_PORT and legacy OFFICE_PORT', { skip: process.platform !== 'win32' }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-svc-'));
   const prevAppData = process.env.APPDATA;
   const server = http.createServer((_req, res) => res.writeHead(200).end('ok'));
@@ -26,7 +28,9 @@ test('Windows startup script preserves OFFICE_PORT', { skip: process.platform !=
     process.env.APPDATA = dir;
     const svc = serviceFor({ root: dir, server: path.join(dir, 'server.mjs'), log: path.join(dir, 'server.log'), host: '127.0.0.1', port });
     assert.equal(await svc.install(), true);
+    assert.equal(path.basename(svc.file), 'My Station.vbs');
     const body = fs.readFileSync(svc.file, 'utf8');
+    assert.match(body, new RegExp(`env\\("STATION_PORT"\\) = "${port}"`));
     assert.match(body, new RegExp(`env\\("OFFICE_PORT"\\) = "${port}"`));
     assert.equal(await svc.uninstall(), true);
   } finally {
