@@ -36,15 +36,21 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: node scripts/module-map.mjs --check
-      - run: npm run prepack
+      - name: Build package artifacts
+        run: npm run prepack
         env:
           NEXT_TELEMETRY_DISABLED: 1
-      - run: npm pack --dry-run
+      - name: Verify package contents
+        run: npm pack --dry-run --ignore-scripts
       - name: Publish to npm
-        if: ${{ secrets.NPM_TOKEN != '' }}
-        run: npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "::error::NPM_TOKEN secret is not set; cannot publish to npm."
+            exit 1
+          fi
+          npm publish --ignore-scripts --provenance --access public
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
