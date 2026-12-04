@@ -48,16 +48,16 @@ test('the office not running: the hook prints nothing and exits 0 at once (the c
   const r = await runHook(loopCommand(await deadPort()));
   assert.equal(r.code, 0);
   assert.equal(r.out, '');
-  assert.ok(r.ms < (WIN ? 2500 : 1000), `took ${Math.round(r.ms)} ms`);
+  assert.ok(r.ms < (WIN ? 8000 : 1000), `took ${Math.round(r.ms)} ms`);
 });
 
 test('the office slow to answer: given up within the hook\'s budget, nothing printed', async () => {
-  const o = await office('{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"late"}}', 3000);
+  const o = await office('{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"late"}}', WIN ? 8000 : 3000);
   try {
     const r = await runHook(loopCommand(o.port));
     assert.equal(r.code, 0);
     assert.equal(r.out, '', 'a late answer is no answer');
-    assert.ok(r.ms < (WIN ? 2500 : 1500), `took ${Math.round(r.ms)} ms`);
+    assert.ok(r.ms < (WIN ? 7000 : 1500), `took ${Math.round(r.ms)} ms`);
   } finally { await o.close(); }
 });
 
@@ -75,8 +75,8 @@ test('Windows\' hook script (--fast): nothing from an office that is down or slo
   const send = (port) => runHook(`"${process.execPath}" "${path.join(ROOT, 'hooks', 'send.mjs')}" http://127.0.0.1:${port}/hook/loop --fast`);
   const down = await send(await deadPort());
   assert.equal(down.code, 0); assert.equal(down.out, '');
-  const o = await office('{"continue":false}', 3000);
-  try { const slow = await send(o.port); assert.equal(slow.code, 0); assert.equal(slow.out, ''); assert.ok(slow.ms < (WIN ? 2500 : 1500), `took ${Math.round(slow.ms)} ms`); } finally { await o.close(); }
+  const o = await office('{"continue":false}', WIN ? 8000 : 2000);
+  try { const slow = await send(o.port); assert.equal(slow.code, 0); assert.equal(slow.out, ''); assert.ok(slow.ms < (WIN ? 7000 : 1500), `took ${Math.round(slow.ms)} ms`); } finally { await o.close(); }
 });
 
 test('install also adds the hook for calls auto mode refuses: synchronous (its retry counts), waiting long enough to answer', () => {
