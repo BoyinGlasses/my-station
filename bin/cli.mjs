@@ -27,8 +27,8 @@ const minutesAgo = (ms) => tr('time.ago', { time: tr('time.min', { n: Math.max(0
 const args = process.argv.slice(2), cmd = args[0] && !args[0].startsWith('-') ? args[0] : 'start';
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] || true : null; };
 const AGENT = opt('--agent') || 'claude';
-if (!['claude', 'codex', 'opencode', 'zcode', 'antigravity'].includes(AGENT)) throw new Error(`Unsupported agent: ${AGENT}`);
-const SETTINGS = path.resolve(String(opt('--settings') || (AGENT === 'opencode' ? path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, '.config'), 'opencode', 'plugins', 'my-office.js') : AGENT === 'zcode' ? path.join(HOME, '.zcode', 'cli', 'config.json') : AGENT === 'antigravity' ? path.join(HOME, '.gemini', 'config', 'hooks.json') : AGENT === 'codex' ? path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'hooks.json') : path.join(process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude'), 'settings.json'))));
+if (!['claude', 'codex', 'opencode', 'antigravity'].includes(AGENT)) throw new Error(`Unsupported agent: ${AGENT}`);
+const SETTINGS = path.resolve(String(opt('--settings') || (AGENT === 'opencode' ? path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, '.config'), 'opencode', 'plugins', 'my-office.js') : AGENT === 'antigravity' ? path.join(HOME, '.gemini', 'config', 'hooks.json') : AGENT === 'codex' ? path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'hooks.json') : path.join(process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude'), 'settings.json'))));
 const EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest',
   'Notification', 'SubagentStart', 'SubagentStop', 'Stop', 'StopFailure', 'PreCompact'];
 // The hooks post each event to the office: curl where the shell has it (macOS, Linux), a small node script on Windows.
@@ -97,7 +97,6 @@ async function finishInstall() {
 async function install() {
   if (AGENT === 'opencode') return installOpenCode();
   if (AGENT === 'codex') return installCodex();
-  if (AGENT === 'zcode') return installZCode();
   if (AGENT === 'antigravity') return installAntigravity();
   console.log(tr('cli.install.title'));
   const cfg = await readSettings(); cfg.hooks ||= {};
@@ -187,7 +186,6 @@ async function panel() {
 async function uninstall() {
   if (AGENT === 'opencode') return uninstallOpenCode();
   if (AGENT === 'codex') return uninstallCodex();
-  if (AGENT === 'zcode') return uninstallZCode();
   if (AGENT === 'antigravity') return uninstallAntigravity();
   console.log(tr('cli.uninstall.title'));
   const cfg = await readSettings(); let removed = 0;
@@ -236,41 +234,6 @@ async function uninstallAntigravity() {
   const cfg = await readSettings();
   if (agyOwned(cfg['my-office'])) { delete cfg['my-office']; await writeSettings(cfg); }
   console.log('Antigravity: office hooks removed if present.');
-}
-const ZCODE_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Stop'];
-const ZCODE_SCRIPT = path.join(ROOT, 'hooks', 'send.mjs');
-const oursZCode = (h) => h?.type === 'process' && h.command === process.execPath && Array.isArray(h.args) && h.args[0] === ZCODE_SCRIPT && h.args.includes('--agent=zcode');
-async function installZCode() {
-  const cfg = await readSettings();
-  const hooks = cfg.hooks || {};
-  if (hooks.enabled === false || (hooks.enabled !== true && Object.values(hooks.events || {}).some((entries) => Array.isArray(entries) && entries.length)))
-    throw new Error('ZCode hooks are disabled; enabling them would also enable existing hooks.');
-  cfg.hooks = hooks; hooks.enabled = true; hooks.events ||= {}; let added = 0;
-  for (const ev of ZCODE_EVENTS) {
-    const list = (hooks.events[ev] ||= []);
-    if (!list.some((e) => (e.hooks || []).some(oursZCode))) {
-      list.push({ hooks: [{ type: 'process', command: process.execPath, args: [ZCODE_SCRIPT, `http://127.0.0.1:${PORT}/event`, '--async', '--agent=zcode'], timeoutMs: 2500 }] }); added++;
-    }
-  }
-  if (added) await writeSettings(cfg);
-  console.log(`ZCode: ${added ? `installed ${added} hooks in ${SETTINGS}` : 'hooks already installed'}.`);
-  await finishInstall();
-}
-async function uninstallZCode() {
-  const cfg = await readSettings(); let removed = 0;
-  for (const [ev, list] of Object.entries(cfg.hooks?.events || {})) {
-    if (!Array.isArray(list)) continue;
-    const kept = list.flatMap((e) => {
-      if (!Array.isArray(e.hooks)) return [e];
-      const own = e.hooks.filter(oursZCode).length; removed += own;
-      if (!own) return [e];
-      const hooks = e.hooks.filter((h) => !oursZCode(h));
-      return hooks.length ? [{ ...e, hooks }] : [];
-    });
-    if (kept.length) cfg.hooks.events[ev] = kept; else delete cfg.hooks.events[ev];
-  }
-  if (removed) await writeSettings(cfg);
-  console.log(`ZCode: removed ${removed} hooks.`);
 }
 const OPEN_CODE_IMPORT = `import { createOfficePlugin, createOpenCode2Plugin } from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'hooks', 'opencode.mjs')).href)};\n`;
 const officePlugin = (text) => text.startsWith(OPEN_CODE_IMPORT) && /^export default (?:process\.env\.OFFICE_OPENCODE_V1 === '1' \? createOfficePlugin\(\d+\) : createOpenCode2Plugin\(\d+\)|create(?:Office|OpenCode2)Plugin\(\d+\));\n$/.test(text.slice(OPEN_CODE_IMPORT.length));
@@ -414,7 +377,6 @@ async function doctorAgent() {
     const cfg = await readSettings().catch(() => ({}));
     if (AGENT === 'antigravity') installed = agyOwned(cfg['my-office']);
     if (AGENT === 'codex') installed = CODEX_EVENTS.every((ev) => (cfg.hooks?.[ev] || []).some((e) => e.hooks?.some(oursCodex)));
-    if (AGENT === 'zcode') installed = cfg.hooks?.enabled === true && ZCODE_EVENTS.every((ev) => (cfg.hooks?.events?.[ev] || []).some((e) => e.hooks?.some(oursZCode)));
   }
   installed ? ok(`Activity bridge found in ${SETTINGS}.`) : warn(`Activity bridge missing: node bin/cli.mjs install --agent ${AGENT}`);
   agent?.lastEventAt ? ok(`Last activity: ${minutesAgo(agent.lastEventAt)}.`) : warn('No activity observed for this agent since Office started.');
