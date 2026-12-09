@@ -8,16 +8,30 @@ const VI_CHARS = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽê
 export function createTranslator({ dataDir, redact, enabled = () => process.env.STATION_TRANSLATE === '1' || process.env.OFFICE_TRANSLATE === '1', lang, onTranslated }) {
   const isEnabled = typeof enabled === 'function' ? enabled : () => !!enabled;
   const file = path.join(dataDir, 'vi-cache.json');
-  let viCache = {};
-  try { viCache = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* first run */ }
-  let dirty = false;
-  const flushTimer = setInterval(() => {
+  const viCache = Object.create(null);
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      for (const [k, v] of Object.entries(parsed)) if (typeof v === 'string') viCache[k] = v;
+    }
+  } catch { /* first run */ }
+  let dirty = false, flushSeq = 0;
+  async function flush() {
     if (!dirty) return;
     dirty = false;
     const keys = Object.keys(viCache);
     if (keys.length > 3000) for (const k of keys.slice(0, keys.length - 3000)) delete viCache[k];
-    fsp.writeFile(file, JSON.stringify(viCache)).catch(() => {});
-  }, 15_000);
+    const tmp = `${file}.${process.pid}.${++flushSeq}.tmp`;
+    try {
+      await fsp.mkdir(dataDir, { recursive: true });
+      await fsp.writeFile(tmp, JSON.stringify(viCache));
+      await fsp.rename(tmp, file);
+    } catch {
+      dirty = true;
+      await fsp.rm(tmp, { force: true }).catch(() => {});
+    }
+  }
+  const flushTimer = setInterval(() => { flush(); }, 15_000);
   flushTimer.unref?.();
 
   const wait = new Map();
@@ -45,7 +59,7 @@ export function createTranslator({ dataDir, redact, enabled = () => process.env.
   async function toVi(text) {
     text = redact(String(text || ''));
     if (!isEnabled() || lang() !== 'vi' || !text || VI_CHARS.test(text) || !/[a-z]{3}/i.test(text)) return text;
-    if (viCache[text]) return viCache[text];
+    if (Object.hasOwn(viCache, text) && viCache[text]) return viCache[text];
     fetchVi(text).then((late) => {
       if (!late || late === text) return;
       onTranslated?.(text, late);
@@ -53,5 +67,5 @@ export function createTranslator({ dataDir, redact, enabled = () => process.env.
     return text;
   }
 
-  return { toVi, cached: (s) => viCache[s], stop: () => clearInterval(flushTimer) };
+  return { toVi, cached: (s) => (Object.hasOwn(viCache, s) ? viCache[s] : undefined), flush, stop: () => clearInterval(flushTimer) };
 }

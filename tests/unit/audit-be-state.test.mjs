@@ -54,3 +54,31 @@ test('git.pollCi preserves CI and release state when pollNow replaces repo entry
   await g.pollCi();
   assert.equal(ciAlerts.length, 1);
 });
+
+test('translate avoids Object.prototype lookup, guards non-object cache, and flushes atomically', async (t) => {
+  const { createTranslator } = await import('../../server/translate.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'station-tr-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  // Non-object JSON in vi-cache.json must not crash load or flush
+  fs.writeFileSync(path.join(root, 'vi-cache.json'), 'null');
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, json: async () => [[['xin chao']]] });
+  t.after(() => { globalThis.fetch = origFetch; });
+
+  const nestedDir = path.join(root, 'new-sub');
+  const tr1 = createTranslator({ dataDir: root, redact: (s) => s, enabled: () => true, lang: () => 'vi' });
+  t.after(() => tr1.stop());
+  assert.equal(tr1.cached('constructor'), undefined);
+  assert.equal(tr1.cached('toString'), undefined);
+  assert.equal(await tr1.toVi('constructor'), 'constructor');
+
+  const tr2 = createTranslator({ dataDir: nestedDir, redact: (s) => s, enabled: () => true, lang: () => 'vi' });
+  t.after(() => tr2.stop());
+  await tr2.toVi('hello world');
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(tr2.cached('hello world'), 'xin chao');
+  await tr2.flush();
+  const saved = JSON.parse(fs.readFileSync(path.join(nestedDir, 'vi-cache.json'), 'utf8'));
+  assert.equal(saved['hello world'], 'xin chao');
+  assert.equal(fs.readdirSync(nestedDir).filter((n) => n.endsWith('.tmp')).length, 0);
+});
