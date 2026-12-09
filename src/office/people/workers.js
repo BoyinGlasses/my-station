@@ -503,6 +503,8 @@ export function setup() {
       viaClock('in', this, () => this.goTo(home, () => { this.station = 'desk'; this.anim = 'type'; if (home === DESK_SPOTS[d]) this.unpack(d); else this.dress(false); }));
     }
     remove() {
+      this.leaving = true;
+      if (this.outing) this.outing.drop?.(this);
       { const k = deskKit.indexOf(this); if (k >= 0) deskKit[k] = null; }
       this.liftHold = false; this.liftWait = this.liftRide = null; this.stairs = null;
       if (this.queued) leaveCoffee(this);
