@@ -211,3 +211,22 @@ test('summarize alone: shares fall back to tokens when nothing has a price, and 
   assert.equal(projectOf('/a/b/repo/.claude/worktrees/feat-x'), 'repo');
   assert.equal(projectOf(''), '');
 });
+
+test('flush restores dirty flags on transient write error and saveSync writes atomically', async () => {
+  const { dir, otel, done } = fresh();
+  try {
+    otel.ingest(fx('metrics-delta-1.json'));
+    // Block 2026-10-30.json with a directory so async flush rename fails
+    const blocker = path.join(dir, '2026-10-30.json');
+    fs.mkdirSync(blocker);
+    await otel.flush();
+    // Blocker prevented save, so dirtyDays must remain dirty and no .tmp files left behind
+    assert.equal(fs.readdirSync(dir).filter((n) => n.endsWith('.tmp')).length, 0);
+    fs.rmdirSync(blocker);
+    // Subsequent saveSync must still flush both the day file and state.json
+    otel.saveSync();
+    assert.ok(fs.statSync(blocker).isFile());
+    assert.ok(fs.statSync(path.join(dir, 'state.json')).isFile());
+    assert.equal(fs.readdirSync(dir).filter((n) => n.endsWith('.tmp')).length, 0);
+  } finally { done(); }
+});

@@ -219,20 +219,54 @@ export function createOtel({ dir, keepDays = 30, now = () => Date.now(), cwdOf =
     for (const [k, s] of Object.entries(st.sess)) if (t - (s.l || 0) > (keepDays + 1) * DAY_MS) delete st.sess[k];
     for (const [k, at] of seenEvents) if (t - at > 3600e3) seenEvents.delete(k); else break;
   }
+  let tmpSeq = 0;
   async function save() {
     prune();
     await fsp.mkdir(dir, { recursive: true });
-    const write = async (file, obj) => { const tmp = `${file}.tmp`; await fsp.writeFile(tmp, JSON.stringify(obj)); await fsp.rename(tmp, file); };
-    for (const k of [...dirtyDays]) { dirtyDays.delete(k); const d = days.get(k); if (d) await write(dayFile(k), d); }
-    if (dirty) { dirty = false; await write(STATE, st); }
+    const write = async (file, obj) => {
+      const tmp = `${file}.${process.pid}.${++tmpSeq}.tmp`;
+      try {
+        await fsp.writeFile(tmp, JSON.stringify(obj));
+        await fsp.rename(tmp, file);
+      } catch (e) {
+        await fsp.rm(tmp, { force: true }).catch(() => {});
+        throw e;
+      }
+    };
+    for (const k of [...dirtyDays]) {
+      dirtyDays.delete(k);
+      const d = days.get(k);
+      if (d) {
+        try { await write(dayFile(k), d); }
+        catch (e) { dirtyDays.add(k); throw e; }
+      }
+    }
+    if (dirty) {
+      dirty = false;
+      try { await write(STATE, st); }
+      catch (e) { dirty = true; throw e; }
+    }
   }
   // (on the way out, so the last minute isn't lost)
   function saveSync() {
+    const writeSync = (file, obj) => {
+      const tmp = `${file}.${process.pid}.${++tmpSeq}.tmp`;
+      try {
+        fs.writeFileSync(tmp, JSON.stringify(obj));
+        fs.renameSync(tmp, file);
+      } catch (e) {
+        try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
+        throw e;
+      }
+    };
     try {
       fs.mkdirSync(dir, { recursive: true });
-      for (const k of dirtyDays) { const d = days.get(k); if (d) fs.writeFileSync(dayFile(k), JSON.stringify(d)); }
-      if (dirty) fs.writeFileSync(STATE, JSON.stringify(st));
-      dirtyDays.clear(); dirty = false;
+      for (const k of [...dirtyDays]) {
+        const d = days.get(k);
+        if (d) writeSync(dayFile(k), d);
+        dirtyDays.delete(k);
+      }
+      if (dirty) { writeSync(STATE, st); dirty = false; }
     } catch { /* read-only data */ }
   }
   let saving = null;
