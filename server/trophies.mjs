@@ -110,22 +110,27 @@ export function createTrophies({ dataDir, claudeDir, today, deployRe, onChange, 
     t.sids = [...new Set([...t.sids, ...seen])].slice(-2000); dirty = true;
     check(true);
   }
+  let saving = false, seq = 0;
   async function save() {
-    if (!dirty) return;
-    const tmp = `${file}.${process.pid}.tmp`;
+    if (!dirty || saving) return;
+    saving = true;
+    dirty = false;
+    const tmp = `${file}.${process.pid}.${++seq}.tmp`;
     try {
       await fsp.mkdir(dataDir, { recursive: true });
       await fsp.writeFile(tmp, JSON.stringify(t));
       await fsp.rename(tmp, file);
-      dirty = false;
     } catch (err) {
+      dirty = true;
       console.error('trophies save', err);
       try { await fsp.rm(tmp, { force: true }); } catch { /* ignore */ }
+    } finally {
+      saving = false;
     }
   }
   function saveSync() {
     if (!dirty) return;
-    const tmp = `${file}.${process.pid}.tmp`;
+    const tmp = `${file}.${process.pid}.${++seq}.tmp`;
     try {
       fs.mkdirSync(dataDir, { recursive: true });
       fs.writeFileSync(tmp, JSON.stringify(t));
@@ -139,5 +144,5 @@ export function createTrophies({ dataDir, claudeDir, today, deployRe, onChange, 
   setInterval(() => { save(); }, 10_000).unref();
   setTimeout(() => { scanHistory().catch(() => {}); }, 5_000).unref();
   check(true, false);   // the server isn't listening yet
-  return { bump, session, pub, saveSync };
+  return { bump, session, pub, save, saveSync };
 }

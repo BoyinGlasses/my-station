@@ -45,3 +45,17 @@ test('malformed or partial totals.json does not crash startup', (t) => {
     assert.equal(tr.pub().totals.prompts, 1);
   }
 });
+
+test('concurrent save, bump during flight, and saveSync never lose dirty state or collide on tmp', async (t) => {
+  const d = tmp(t);
+  const tr = createTrophies({ dataDir: d, claudeDir: tmp(t), today, deployRe: /x/, onChange: () => {} });
+  tr.bump('prompts', 1);
+  const p1 = tr.save();
+  const p2 = tr.save(); // single-flight no-op while p1 is in flight
+  tr.bump('prompts', 2); // marks dirty while p1 is awaiting
+  await Promise.all([p1, p2]);
+  tr.saveSync(); // must still flush because dirty was cleared before await
+  const saved = JSON.parse(fs.readFileSync(path.join(d, 'totals.json'), 'utf8'));
+  assert.equal(saved.live.prompts, 3);
+  assert.equal(fs.readdirSync(d).filter((n) => n.endsWith('.tmp')).length, 0);
+});
