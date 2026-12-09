@@ -153,7 +153,18 @@ export function createChatEngine(ctx) {
   function recall(id) { const m = byId(id); if (!m || m.from !== 'me' || m.recalled) return; Object.assign(m, { recalled: true, text: '', sticker: null, photo: null, reacts: {} }); if (st.pinned === id) st.pinned = null; update(m); }
 
   /* ---------- what the sessions say about their work (the hooks' events) ---------- */
-  const ok = (key, ms) => { const now = ctx.now(); if ((cool.get(key) || 0) > now) return false; cool.set(key, now + ms); return true; };
+  const pruneCool = (now) => {
+    for (const [k, until] of cool) if (until <= now) cool.delete(k);
+    while (cool.size > 1000) cool.delete(cool.keys().next().value);
+  };
+  const ok = (key, ms) => {
+    const now = ctx.now();
+    pruneCool(now);
+    if ((cool.get(key) || 0) > now) return false;
+    cool.delete(key);
+    cool.set(key, now + ms);
+    return true;
+  };
   const work = (id, key, vars, opts) => say(id, tr(`chat.work.${key}`, vars), opts);
   const q = (t) => (t ? `“${short(t, 60)}”` : '');
   function onEvent(e) {

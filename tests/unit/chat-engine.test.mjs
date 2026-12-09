@@ -67,3 +67,27 @@ test('weekly reminders roll forward by 7 days and clear RSVPs while one-off remi
   assert.deepEqual(weekly.remind.yes, []);
   assert.equal(once.remind.done, true);
 });
+
+test('event cooldowns suppress bursts, expire cleanly, and do not leak across sessions', () => {
+  let now = Date.UTC(2026, 9, 5, 9, 0);
+  const roster = Array.from({ length: 50 }, (_, i) => ({ id: `s${i}`, name: `S${i}`, status: 'rest', task: '' }));
+  const emitted = [];
+  const engine = createChatEngine({
+    tr: createT('en'),
+    now: () => now,
+    members: () => roster,
+    staffName: (k) => (k === '__hr' ? 'HR' : null),
+    store: { load: () => null, save: () => {} },
+    emit: (op, payload) => emitted.push({ op, payload }),
+    timer: () => 0,
+  });
+  const countWait = () => emitted.filter((e) => e.op === 'add' && e.payload.from === 's0').length;
+  engine.onEvent({ sess: 's0', type: 'wait' });
+  engine.onEvent({ sess: 's0', type: 'wait' }); // suppressed within 3m cooldown
+  assert.equal(countWait(), 1);
+  // Populate many sessions' cooldowns, then jump past expiry so expired keys are evicted
+  for (let i = 1; i < roster.length; i++) engine.onEvent({ sess: `s${i}`, type: 'wait' });
+  now += 4 * 60e3;
+  engine.onEvent({ sess: 's0', type: 'wait' });
+  assert.equal(countWait(), 2);
+});
