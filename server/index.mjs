@@ -981,7 +981,8 @@ async function openFolder(dir) {
 
 const server = http.createServer((req, res) => {
   if (!hostAllowed(req)) { res.writeHead(421).end(); return; }
-  const url = new URL(req.url, 'http://x');
+  let url;
+  try { url = new URL(req.url || '/', 'http://x'); } catch { res.writeHead(400).end(); return; }
   if (req.method === 'POST' && url.pathname === '/event') {
     if (!isLoopback(req) || req.headers.origin) { res.writeHead(403).end(); return; }
     const chunks = []; let size = 0;

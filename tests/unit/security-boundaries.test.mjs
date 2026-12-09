@@ -61,6 +61,19 @@ test('/event rejects browser Origins and foreign Host headers while accepting cl
     const badOtelHost = await sendRaw({ Host: `evil.example:${port}` }, { resourceMetrics: [] }, '/v1/metrics', 'POST');
     assert.equal(badOtelHost, 421);
 
+    // Malformed request target (e.g. GET //[::1 HTTP/1.1) must return 400 instead of throwing ERR_INVALID_URL and crashing.
+    const badUrlStatus = await new Promise((resolve, reject) => {
+      const sock = net.connect(port, '127.0.0.1', () => {
+        sock.write(`GET //[::1 HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`);
+      });
+      let raw = '';
+      sock.on('data', (c) => { raw += c.toString('utf8'); });
+      sock.on('error', reject);
+      sock.on('end', () => resolve(Number((/^HTTP\/1\.[01] (\d{3})/.exec(raw) || [])[1] || 0)));
+    });
+    assert.equal(badUrlStatus, 400);
+    assert.equal((await fetch(`${base}/health`)).status, 200);
+
     // Top-level invalid `endpoint` alongside a valid `sub` previously threw `new URL(endpoint)` and crashed the server.
     const validSub = { endpoint: 'https://fcm.googleapis.com/fcm/send/test-1', keys: { p256dh: Buffer.alloc(65, 4).toString('base64url'), auth: Buffer.alloc(16, 1).toString('base64url') } };
     const badTopEndpoint = await sendRaw({}, { op: 'add', endpoint: 'not-a-url', sub: validSub }, '/api/push', 'POST');
