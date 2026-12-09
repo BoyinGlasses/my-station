@@ -56,3 +56,27 @@ test('scanUsage reads incrementally, dedupes streamed message ids, prices cache/
   assert.equal(ctxMax({ model: 'claude-opus-4-6[1m]', ctx: 1000 }), 1_000_000);
   assert.equal(ctxMax({ model: 'claude-sonnet-4-6', ctx: 250_000 }), 1_000_000);
 });
+
+test('scanUsage handles >8MB transcript line without crashing or aborting subagents', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-usage-big-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const main = path.join(dir, 'main.jsonl');
+  const subDir = path.join(dir, 'subagents');
+  fs.mkdirSync(subDir);
+
+  // Write a >8MB single line followed by a normal usage record in subagent
+  const hugeLine = 'x'.repeat(8 * 1024 * 1024 + 64) + '\n';
+  fs.writeFileSync(main, hugeLine);
+  fs.writeFileSync(
+    path.join(subDir, 'sub.jsonl'),
+    `${JSON.stringify({ type: 'assistant', message: { id: 'after-big', model: 'claude-sonnet-4-6', usage: { input_tokens: 500, output_tokens: 50 } } })}\n`,
+  );
+
+  const u = blankUsage();
+  // First scan consumes the 8MB chunk without throwing and still scans sub.jsonl
+  assert.equal(await scanUsage(u, main, subDir), true);
+  assert.equal(u.in, 500);
+  assert.equal(u.out, 50);
+  // Second scan finishes the tail of the oversized line cleanly
+  assert.equal(await scanUsage(u, main, subDir), false);
+});

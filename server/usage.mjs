@@ -32,11 +32,17 @@ async function readNew(file) {
   if (st.size === f.offset) return null;
   const len = Math.min(CHUNK, st.size - f.offset), buf = Buffer.alloc(len);
   const fh = await fsp.open(file, 'r');
-  try { await fh.read(buf, 0, len, f.offset); } finally { await fh.close(); }
-  const end = buf.lastIndexOf(0x0a);
-  if (end < 0) return len === CHUNK ? (f.offset += len, []) : null;
+  let bytesRead = 0;
+  try { ({ bytesRead } = await fh.read(buf, 0, len, f.offset)); } finally { await fh.close(); }
+  if (!bytesRead) return null;
+  const slice = buf.subarray(0, bytesRead);
+  const end = slice.lastIndexOf(0x0a);
+  if (end < 0) {
+    if (bytesRead === CHUNK) { f.offset += bytesRead; return { f, lines: [] }; }
+    return null;
+  }
   f.offset += end + 1;
-  return { f, lines: buf.subarray(0, end).toString('utf8').split('\n') };
+  return { f, lines: slice.subarray(0, end).toString('utf8').split('\n') };
 }
 
 export function blankUsage() { return { cost: 0, in: 0, out: 0, ctx: 0, model: '' }; }
