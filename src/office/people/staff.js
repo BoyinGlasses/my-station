@@ -174,6 +174,13 @@ function updateStrips() {
     if (left < 20) s.mesh.material.opacity = 0.85 * Math.max(0, left / 20);
     if (left <= 0) {
       s.mesh.removeFromParent(); s.mesh.material.dispose(); s.sign.removeFromParent();
+      const geos = new Set(), mats = new Set();
+      s.sign.traverse((o) => {
+        if (o.geometry) geos.add(o.geometry);
+        if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => mats.add(m));
+      });
+      for (const g of geos) g.dispose();
+      for (const m of mats) m.dispose();
       const k = wet.indexOf(s.w); if (k >= 0) wet.splice(k, 1);
       strips.splice(i, 1);
     }
