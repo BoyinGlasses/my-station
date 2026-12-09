@@ -32,9 +32,20 @@ export function createWork({
 
   const threads = new Map();
   const THREADS_FILE = path.join(dataDir, 'task-threads.json');
+  function setThread(key, val) {
+    threads.delete(key);
+    threads.set(key, val);
+    if (threads.size > 300) {
+      for (const [k, v] of threads) {
+        if (threads.size <= 300) break;
+        if (!v?.running) threads.delete(k);
+      }
+      while (threads.size > 300) threads.delete(threads.keys().next().value);
+    }
+  }
   try {
     for (const [key, t] of JSON.parse(fs.readFileSync(THREADS_FILE, 'utf8')).slice(-300)) {
-      if (typeof key === 'string' && typeof t?.sid === 'string' && !t.running && Date.now() - t.at < 6 * 3600e3) threads.set(key, t);
+      if (typeof key === 'string' && typeof t?.sid === 'string' && !t.running && Date.now() - t.at < 6 * 3600e3) setThread(key, t);
     }
   } catch { /* no completed conversations yet */ }
   function saveThreads() {
@@ -113,8 +124,8 @@ export function createWork({
       if (dm) {
         chat.working(t.from.id || t.agent || 'claude', false);
         const prev = threads.get(t.from.orig);
-        if (t.sid) threads.set(t.from.orig, { sid: t.sid, at: Date.now(), running: false });
-        else if (prev?.prevSid && Date.now() - (prev.prevAt || 0) < 6 * 3600e3) threads.set(t.from.orig, { sid: prev.prevSid, at: prev.prevAt, running: false });
+        if (t.sid) setThread(t.from.orig, { sid: t.sid, at: Date.now(), running: false });
+        else if (prev?.prevSid && Date.now() - (prev.prevAt || 0) < 6 * 3600e3) setThread(t.from.orig, { sid: prev.prevSid, at: prev.prevAt, running: false });
         else threads.delete(t.from.orig);
         saveThreads();
       }
@@ -214,7 +225,7 @@ export function createWork({
       for (const img of images) if (/^data:image\/jpeg;base64,/.test(img) && img.length < 500_000) chat.photo(img);
       const r = tasks.start({ dir: s ? s.cwd : pdir, text, model, images, from, env: s && agent === 'claude' ? acctEnv(from.acct) : null, system: SHOT_ASK, stopAfter: s?.entry === 'claude-vscode' && !from.fork });
       if (r.ok) {
-        threads.set(key, { sid: from.fork ? null : from.sid, prevSid: th?.sid || null, prevAt: th?.at || 0, at: Date.now(), running: true });
+        setThread(key, { sid: from.fork ? null : from.sid, prevSid: th?.sid || null, prevAt: th?.at || 0, at: Date.now(), running: true });
         saveThreads();
         if (s) s.viaOffice = r.task.id;
         const card = chat.workCard(s ? s.id : agent, { state: 'work', steps: [], n: 0, at: Date.now(), task: r.task.id });
@@ -229,7 +240,7 @@ export function createWork({
   async function steerTo(b, who) {
     const text = String(b?.text || '').trim().slice(0, 2000);
     if (!text) return [400, { ok: false, code: 'empty' }];
-    const want = String(b?.dir || '').replace(/^~(?=$|[\\/])/, os.homedir()), pdir = !b?.sid && getKnownDirs().find((d) => sameDir(d, want));
+    const want = String(b?.dir || '').replace(/^~(?=$|[\\/])/, os.homedir()), pdir = !b?.sid && (getKnownDirs().find((d) => sameDir(d, want)) || getStranded().dirOf(want));
     const agent = String(b?.agent || 'claude'), projectKey = pdir ? `dir:${agent === 'claude' ? '' : agent + ':'}${pdir}` : null;
     let t = b?.task ? tasks.get(String(b.task)) : b?.sid ? tasks.of(String(b.sid)) : tasks.byKey(projectKey);
     const key = t?.from?.orig || (b?.sid ? String(b.sid) : projectKey);

@@ -99,3 +99,44 @@ test('replay.range skips malformed JSON lines lacking m object without truncatin
   assert.equal(res.truncated, false);
   assert.deepEqual(res.items.map((x) => x.m.e.id), [1, 2]);
 });
+
+test('work.steerTo resolves stranded worktree dir and caps threads map at 300 in memory', async (t) => {
+  const { createWork } = await import('../../server/work.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'station-work-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const strandedDir = path.join(root, 'wt-stranded');
+  fs.mkdirSync(strandedDir, { recursive: true });
+  // Pre-seed 300 completed threads so the next started thread tests >300 eviction
+  const seeded = Array.from({ length: 300 }, (_, i) => [`dir:old-${i}`, { sid: `s-${i}`, at: Date.now(), running: false }]);
+  fs.writeFileSync(path.join(root, 'task-threads.json'), JSON.stringify(seeded));
+
+  const stubBin = path.join(root, 'sleep-claude.mjs');
+  fs.writeFileSync(stubBin, 'setInterval(() => {}, 10000);');
+  const work = createWork({
+    root, dataDir: root, port: 4310, claudeDir: path.join(root, '.claude'),
+    prefs: { get: () => false }, tr: (k) => k, actionLog: path.join(root, 'actions.log'),
+    sessions: new Map(), bySid: () => null, sessionsIn: () => [], pub: (s) => s, broadcast: () => {},
+    chat: { state: { msgs: [] }, say: () => {}, system: () => {}, workCard: () => null, setWork: () => {}, working: () => {}, photo: () => {} },
+    getKnownDirs: () => [],
+    getStranded: () => ({ dirOf: (w) => (path.resolve(w) === path.resolve(strandedDir) ? strandedDir : '') }),
+    cacheOut: () => null, tilde: (p) => p, sameDir: (a, b) => path.resolve(a) === path.resolve(b),
+    findClaude: () => ({ file: process.execPath, args: [stubBin] }),
+    findCodex: () => null, findOpenCode: () => null, findAntigravity: () => null,
+    getNowDir: () => '', acctOf: () => '', dirOfSlug: () => '', getPinDir: () => path.join(root, 'pin'),
+    closingOnPurpose: () => {}, setEditorWrapper: () => [], setEditorsNow: () => {},
+    sysSnapshot: async () => null, sysAction: async () => null,
+    getPending: () => new Map(), giveBack: () => {}, taskPermission: async () => false, onHook: () => {}, pushOut: () => {},
+  });
+
+  const [code, started] = await work.giveWork({ dir: strandedDir, text: 'hello stranded' }, 'test');
+  assert.equal(code, 200);
+  t.after(() => work.tasks.stop(started.task.id));
+  assert.equal(work.threads.size, 300, 'threads map evicted past 300 in memory');
+  assert.ok(!work.threads.has('dir:old-0'));
+
+  // steerTo finds the running task in strandedDir even though getKnownDirs() is empty
+  const [steerCode, steerOut] = await work.steerTo({ dir: strandedDir, text: 'follow up' }, 'test');
+  assert.equal(steerCode, 200);
+  assert.equal(steerOut.ok, true);
+  work.tasks.stop(started.task.id);
+});
