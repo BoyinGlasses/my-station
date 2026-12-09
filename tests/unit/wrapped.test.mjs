@@ -36,3 +36,17 @@ test('a week summary adds up hours, commits, cost and the busiest project', asyn
     assert.equal(w.busiest.day, '2026-10-26');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('weekSummary ignores malformed JSONL lines lacking an m object', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-wrapped-bad-'));
+  try {
+    const valid = day('2026-10-27', 'a', 'shop-api', '~/code/shop-api');
+    const lines = ['null', '{}', JSON.stringify({ t: 1, m: null }), ...valid.map((x) => JSON.stringify(x))];
+    fs.writeFileSync(path.join(dir, '2026-10-27.jsonl'), lines.join('\n') + '\n');
+    const { weekSummary: freshSummary } = await import(`../../server/wrapped.mjs?bad=${Date.now()}`);
+    const w = await freshSummary({ replayDir: dir, buildTimeline });
+    assert.equal(w.days, 1);
+    assert.equal(w.commits, 1);
+    assert.equal(w.sessions, 1);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

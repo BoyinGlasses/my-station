@@ -13,7 +13,15 @@ let cache = null;
 async function readDay(file) {
   const items = [];
   const rl = readline.createInterface({ input: fs.createReadStream(file), crlfDelay: Infinity });
-  try { for await (const line of rl) { if (!line) continue; try { items.push(JSON.parse(line)); } catch { /* a line still being written */ } } }
+  try {
+    for await (const line of rl) {
+      if (!line) continue;
+      try {
+        const x = JSON.parse(line);
+        if (x && typeof x === 'object' && x.m && typeof x.m === 'object') items.push(x);
+      } catch { /* a line still being written */ }
+    }
+  }
   catch { /* the file went away */ }
   finally { rl.close(); }
   return items;
@@ -37,7 +45,9 @@ export async function weekSummary({ replayDir, buildTimeline, days = 7 }) {
     if (!items.length) continue;
     out.from ??= day; out.to = day;
     const dirOf = new Map(), max = Object.fromEntries(STAT_KEYS.map((k) => [k, 0]));
-    for (const { m } of items) {
+    for (const item of items) {
+      const m = item?.m;
+      if (!m || typeof m !== 'object') continue;
       const list = m.k === 'snap' ? m.sessions || [] : m.s ? [m.s] : [];
       for (const s of list) {
         const key = s.sid || s.id || s.name;
