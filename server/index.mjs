@@ -1105,6 +1105,8 @@ const server = http.createServer((req, res) => {
     const sameOrigin = sameOriginOf(req);
     if (!sameOrigin) { res.writeHead(403).end(); return; }
     readForm(req).then((f) => {
+      const locked = pinLockedUntil(ip);
+      if (locked) { pinPage(res, 429, lockMsg(locked), true); return; }
       if (sameBytes(String(f.get('pin') || '').replace(/\D/g, ''), currentPin())) {
         pinFails.delete(ip);
         fsp.appendFile(ACTION_LOG, `${new Date().toISOString()} pin ok ${ip}${f.get('keep') === '1' ? ' remembered' : ''}\n`).catch(() => {});
@@ -1163,6 +1165,8 @@ const server = http.createServer((req, res) => {
     const ip = clientIp(req), until = pinLockedUntil(ip);
     if (until) { json(res, 200, { ok: false, message: lockMsg(until) }); return; }
     withJson(req, res, (b) => {
+      const locked = pinLockedUntil(ip);
+      if (locked) { json(res, 200, { ok: false, message: lockMsg(locked) }); return; }
       // the PIN it has now, as on the PIN page (wrong ones count toward the same lock), then one that isn't easy to guess
       if (!sameBytes(String(b?.current || '').replace(/\D/g, ''), currentPin())) {
         const left = pinFailed(ip), lockedNow = pinLockedUntil(ip);
