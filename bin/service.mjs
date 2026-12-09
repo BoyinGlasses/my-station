@@ -12,7 +12,28 @@ import path from 'node:path';
 const run = (cmd, args) => { try { return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }); } catch (e) { return e.stdout || ''; } };
 const has = (cmd) => { try { execFileSync(cmd, ['--version'], { stdio: 'ignore', windowsHide: true }); return true; } catch { return false; } };
 
+const escXml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+
 export const serviceEnv = ({ host, port }) => ({ STATION_HOST: host, STATION_PORT: String(port), OFFICE_HOST: host, OFFICE_PORT: String(port), NODE_ENV: 'production' });
+
+export function macPlist({ label, node, server, env, root, log }) {
+  const xmlEnv = Object.entries(env).map(([k, v]) => `<key>${escXml(k)}</key><string>${escXml(v)}</string>`).join('');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${escXml(label)}</string>
+  <key>ProgramArguments</key><array><string>${escXml(node)}</string><string>${escXml(server)}</string></array>
+  <key>EnvironmentVariables</key><dict>${xmlEnv}</dict>
+  <key>WorkingDirectory</key><string>${escXml(root)}</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>${escXml(log)}</string>
+  <key>StandardErrorPath</key><string>${escXml(log)}</string>
+</dict>
+</plist>
+`;
+}
 
 /** @param {{ root: string, server: string, log: string, host: string, port: number }} o */
 export function serviceFor({ root, server, log, host, port }) {
@@ -23,35 +44,21 @@ export function serviceFor({ root, server, log, host, port }) {
   if (process.platform === 'darwin') {
     const plist = (l) => path.join(home, 'Library', 'LaunchAgents', `${l}.plist`), OLD_LABELS = ['com.claude-office', 'com.my-office'], dom = `gui/${process.getuid()}`;
     const CURRENT = 'com.my-station';
-    const LABEL = fs.existsSync(plist(CURRENT)) ? CURRENT : OLD_LABELS.find((l) => fs.existsSync(plist(l))) || CURRENT, file = plist(LABEL);
-    const xmlEnv = Object.entries(env).map(([k, v]) => `<key>${k}</key><string>${v}</string>`).join('');
+    const activeLabel = () => (fs.existsSync(plist(CURRENT)) ? CURRENT : OLD_LABELS.find((l) => fs.existsSync(plist(l))) || CURRENT);
     return {
-      file, restart: `launchctl kickstart -k ${dom}/${LABEL}`,
+      get file() { return plist(activeLabel()); },
+      get restart() { return `launchctl kickstart -k ${dom}/${activeLabel()}`; },
       async install() {
         for (const old of OLD_LABELS) if (fs.existsSync(plist(old))) { run('launchctl', ['bootout', `${dom}/${old}`]); await fsp.rm(plist(old), { force: true }); }
         const file = plist(CURRENT);
         await fsp.mkdir(path.dirname(file), { recursive: true });
-        await fsp.writeFile(file, `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>${CURRENT}</string>
-  <key>ProgramArguments</key><array><string>${node}</string><string>${server}</string></array>
-  <key>EnvironmentVariables</key><dict>${xmlEnv}</dict>
-  <key>WorkingDirectory</key><string>${root}</string>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>StandardOutPath</key><string>${log}</string>
-  <key>StandardErrorPath</key><string>${log}</string>
-</dict>
-</plist>
-`);
+        await fsp.writeFile(file, macPlist({ label: CURRENT, node, server, env, root, log }));
         run('launchctl', ['bootout', `${dom}/${CURRENT}`]);
         run('launchctl', ['bootstrap', dom, file]);
         return true;
       },
       async uninstall() { let any = false; for (const l of [...OLD_LABELS, CURRENT]) if (fs.existsSync(plist(l))) { run('launchctl', ['bootout', `${dom}/${l}`]); await fsp.rm(plist(l)); any = true; } return any; },
-      async state() { if (/state = running/.test(run('launchctl', ['print', `${dom}/${LABEL}`]))) return 'running'; return fs.existsSync(file) ? 'stopped' : 'missing'; },
+      async state() { const label = activeLabel(); if (/state = running/.test(run('launchctl', ['print', `${dom}/${label}`]))) return 'running'; return fs.existsSync(plist(label)) ? 'stopped' : 'missing'; },
     };
   }
 
@@ -67,7 +74,7 @@ export function serviceFor({ root, server, log, host, port }) {
           "' My Station: starts the server at sign-in, without a window. Remove this file to stop that.",
           'Set sh = CreateObject("WScript.Shell")',
           'Set env = sh.Environment("Process")',
-          ...Object.entries({ ...env, OFFICE_LOG: log }).map(([k, v]) => `env("${k}") = "${q(v)}"`),
+          ...Object.entries({ ...env, STATION_LOG: log, OFFICE_LOG: log }).map(([k, v]) => `env("${k}") = "${q(v)}"`),
           `sh.CurrentDirectory = "${q(root)}"`,
           `sh.Run """${q(node)}"" ""${q(server)}""", 0, False`,
           '',

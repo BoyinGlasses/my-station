@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { serviceEnv, serviceFor } from '../../bin/service.mjs';
+import { serviceEnv, serviceFor, macPlist } from '../../bin/service.mjs';
 import { createPrefs } from '../../server/prefs.mjs';
 import { createTrophies } from '../../server/trophies.mjs';
 
@@ -32,6 +32,8 @@ test('Windows startup script preserves STATION_PORT and legacy OFFICE_PORT', { s
     const body = fs.readFileSync(svc.file, 'utf8');
     assert.match(body, new RegExp(`env\\("STATION_PORT"\\) = "${port}"`));
     assert.match(body, new RegExp(`env\\("OFFICE_PORT"\\) = "${port}"`));
+    assert.match(body, /env\("STATION_LOG"\) = /);
+    assert.match(body, /env\("OFFICE_LOG"\) = /);
     assert.equal(await svc.uninstall(), true);
   } finally {
     if (prevAppData === undefined) delete process.env.APPDATA;
@@ -60,4 +62,20 @@ test('createPrefs and createTrophies flush atomically without leaving temp files
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('macPlist escapes XML special characters in paths and environment values', () => {
+  const xml = macPlist({
+    label: 'com.my-station',
+    node: '/Users/a&b/node',
+    server: '/Users/a&b/<app>/server.mjs',
+    env: { STATION_HOST: '127.0.0.1', CUSTOM: 'x&y<"z">' },
+    root: '/Users/a&b/root',
+    log: "/Users/a&b/it's.log",
+  });
+  assert.match(xml, /\/Users\/a&amp;b\/node/);
+  assert.match(xml, /\/Users\/a&amp;b\/&lt;app&gt;\/server\.mjs/);
+  assert.match(xml, /x&amp;y&lt;&quot;z&quot;&gt;/);
+  assert.match(xml, /it&apos;s\.log/);
+  assert.doesNotMatch(xml, /a&b/);
 });
