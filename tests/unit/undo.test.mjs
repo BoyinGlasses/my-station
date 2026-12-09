@@ -107,3 +107,29 @@ test('rejecting an earlier snapshot never reuses or overwrites another file back
   assert.equal(fs.readFileSync(f('b.txt'), 'utf8'), 'orig-b');
   assert.equal(fs.readFileSync(f('c.txt'), 'utf8'), 'orig-c');
 });
+
+test('LRU-caps tracked sessions and removes stale startup dirs older than 24h', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'office-undo-lru-'));
+  const undoDir = path.join(root, 'undo'), work = path.join(root, 'work');
+  fs.mkdirSync(work, { recursive: true });
+  const staleDir = path.join(undoDir, 'stale-sess'), freshDir = path.join(undoDir, 'fresh-sess');
+  fs.mkdirSync(staleDir, { recursive: true });
+  fs.mkdirSync(freshDir, { recursive: true });
+  const oldSec = (Date.now() - 25 * 3600e3) / 1000;
+  fs.utimesSync(staleDir, oldSec, oldSec);
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
+
+  const u = createUndo({ dir: undoDir, maxSessions: 2 });
+  const wf = path.join(work, 'x.txt');
+  fs.writeFileSync(wf, 'v0');
+  u.prompt('sess-a', 'a'); u.before('sess-a', wf);
+  u.prompt('sess-b', 'b'); u.before('sess-b', wf);
+  u.prompt('sess-c', 'c'); u.before('sess-c', wf);
+  assert.equal(u.info('sess-a'), null);
+  assert.ok(u.info('sess-b'));
+  assert.ok(u.info('sess-c'));
+  await new Promise((r) => setTimeout(r, 150));
+  assert.ok(!fs.existsSync(path.join(undoDir, 'sess-a')));
+  assert.ok(!fs.existsSync(staleDir));
+  assert.ok(fs.existsSync(freshDir));
+});

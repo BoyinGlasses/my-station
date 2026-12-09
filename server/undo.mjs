@@ -11,14 +11,23 @@ import path from 'node:path';
 export const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const SLACK = 5000;   // (a file written a moment after the turn's last word is still the turn's)
 const SID = /^[\w-]{4,80}$/;
+const STALE_MS = 24 * 3600e3;
 
 /**
- * @param {{ dir: string, now?: () => number, maxBytes?: number, keep?: number }} o
+ * @param {{ dir: string, now?: () => number, maxBytes?: number, keep?: number, maxSessions?: number }} o
  */
-export function createUndo({ dir, now = Date.now, maxBytes = 5e6, keep = 3 }) {
+export function createUndo({ dir, now = Date.now, maxBytes = 5e6, keep = 3, maxSessions = 200 }) {
   const turns = new Map();   // session id -> [{ id, prompt, at, end, files: [{ file, existed, kept, big }], undone }] (newest last)
   const last = (sid) => turns.get(sid)?.at(-1) || null;
   const turnDir = (sid, t) => path.join(dir, sid, t.id);
+
+  // Non-blocking startup cleanup of orphaned snapshot dirs older than 24h.
+  fsp.readdir(dir, { withFileTypes: true }).then((ents) => Promise.all(ents.map(async (e) => {
+    if (turns.has(e.name)) return;
+    const p = path.join(dir, e.name);
+    const st = await fsp.stat(p).catch(() => null);
+    if (st && now() - st.mtimeMs > STALE_MS) await fsp.rm(p, { recursive: true, force: true }).catch(() => {});
+  }))).catch(() => {});
 
   /** You wrote to the conversation: a new turn. Older turns' copies past `keep` go. */
   function prompt(sid, text = '') {
@@ -26,7 +35,13 @@ export function createUndo({ dir, now = Date.now, maxBytes = 5e6, keep = 3 }) {
     const list = turns.get(sid) || [], t = { id: `${now().toString(36)}${list.length}`, prompt: String(text).slice(0, 200), at: now(), end: 0, seq: 0, files: [], undone: 0 };
     list.push(t);
     for (const old of list.splice(0, Math.max(0, list.length - keep))) fsp.rm(turnDir(sid, old), { recursive: true, force: true }).catch(() => {});
+    turns.delete(sid);
     turns.set(sid, list);
+    while (turns.size > maxSessions) {
+      const evicted = turns.keys().next().value;
+      turns.delete(evicted);
+      fsp.rm(path.join(dir, evicted), { recursive: true, force: true }).catch(() => {});
+    }
   }
   /** Before a file tool writes `file` (synchronous: the copy is made before Claude Code writes). */
   function before(sid, file) {
