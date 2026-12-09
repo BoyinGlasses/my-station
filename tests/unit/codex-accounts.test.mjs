@@ -128,3 +128,22 @@ test('saveLogin failure during login notification marks login failed instead of 
   assert.equal(idOf(c, 'fail@example.com'), undefined);
   c.stop();
 });
+
+test('concurrent syncSeat and switchTo serialize without reverting seatId or corrupting tenure', async () => {
+  const { c, seat, fake, root, seatEmail } = setup('a@example.com');
+  await c.syncSeat();
+  fs.writeFileSync(path.join(fake, 'next-login'), 'b@example.com');
+  c.addStart();
+  assert.ok(await until(() => c.out().login?.state === 'done'));
+  const a = idOf(c, 'a@example.com'), b = idOf(c, 'b@example.com');
+  // Mutate seat file so syncSeat has work to do concurrently with switchTo(b)
+  fs.writeFileSync(path.join(seat, 'auth.json'), JSON.stringify(fakeAuth('a@example.com', 'plus', 'rt-race')));
+  const [, sw] = await Promise.all([c.syncSeat(), c.switchTo(b), c.syncSeat()]);
+  assert.ok(sw.ok);
+  assert.equal(c.seatNow(), b);
+  assert.equal(seatEmail(), 'b@example.com');
+  const saved = JSON.parse(fs.readFileSync(path.join(root, 'office', 'accounts.json'), 'utf8'));
+  assert.equal(saved.tenure.at(-1)?.id, b);
+  assert.deepEqual(saved.tenure.map((x) => x.id), [a, b]);
+  c.stop();
+});

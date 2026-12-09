@@ -95,8 +95,15 @@ export function createCodexAccounts({ dir, seat, bin, procs = async () => [], op
     return a;
   }
 
+  let seatQueue = Promise.resolve();
+  const withSeat = (fn) => {
+    const next = seatQueue.then(fn, fn);
+    seatQueue = next.catch(() => {});
+    return next;
+  };
+
   /** What sits in the seat now: an account the office doesn't know yet is added, the newest tokens saved to its copy. */
-  async function syncSeat() {
+  async function syncSeatLocked() {
     let text = ''; try { text = await fsp.readFile(seatFile(), 'utf8'); } catch { /* signed out */ }
     if (text === seatText) return;
     seatText = text;
@@ -111,6 +118,7 @@ export function createCodexAccounts({ dir, seat, bin, procs = async () => [], op
     save();
     if (seatId !== was) { onChange(); if (a && !a.at && !isOffline()) readSoon(a.id); }
   }
+  const syncSeat = () => withSeat(syncSeatLocked);
   // the account a codex started at `t` (seconds) signed in with: the one in the seat then
   const accountAt = (t) => { let id = null; for (const x of st.tenure) if (x.from <= t * 1000) id = x.id; return id; };
   async function look() {
@@ -178,20 +186,22 @@ export function createCodexAccounts({ dir, seat, bin, procs = async () => [], op
 
   const ordered = () => [...st.list].sort((x, y) => st.order.indexOf(x.id) - st.order.indexOf(y.id));
   /** An account into the seat (`why`: 'you' or 'auto'). */
-  async function switchTo(id, why = 'you') {
-    const a = find(id); if (!a) return { ok: false, code: 'noAccount' };
-    await syncSeat();
-    if (id === seatId) return { ok: true, same: true };
-    let text; try { text = await fsp.readFile(path.join(home(id), 'auth.json'), 'utf8'); } catch { return { ok: false, code: 'noCopy' }; }
-    try { await writeSecret(seatFile(), text); } catch { return { ok: false, code: 'seatFailed' }; }
-    const from = seatId;
-    seatText = text; seatId = id; seatNote = '';
-    st.tenure.push({ id, from: now() }); st.tenure = st.tenure.slice(-12); save();
-    log(`codex: ${from || '-'} -> ${id} (${why})`);
-    await look();
-    onChange({ switched: { from, to: id, why, until: from ? outUntil(find(from) || {}, now()) : 0 } });
-    readSoon(id);
-    return { ok: true, older: running.filter((p) => p.id !== id) };
+  function switchTo(id, why = 'you') {
+    return withSeat(async () => {
+      const a = find(id); if (!a) return { ok: false, code: 'noAccount' };
+      await syncSeatLocked();
+      if (id === seatId) return { ok: true, same: true };
+      let text; try { text = await fsp.readFile(path.join(home(id), 'auth.json'), 'utf8'); } catch { return { ok: false, code: 'noCopy' }; }
+      try { await writeSecret(seatFile(), text); } catch { return { ok: false, code: 'seatFailed' }; }
+      const from = seatId;
+      seatText = text; seatId = id; seatNote = '';
+      st.tenure.push({ id, from: now() }); st.tenure = st.tenure.slice(-12); save();
+      log(`codex: ${from || '-'} -> ${id} (${why})`);
+      await look();
+      onChange({ switched: { from, to: id, why, until: from ? outUntil(find(from) || {}, now()) : 0 } });
+      readSoon(id);
+      return { ok: true, older: running.filter((p) => p.id !== id) };
+    });
   }
   // with switching on: the seat's account out, the next one in the order with room (none: stay)
   let switching = false;
