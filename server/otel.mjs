@@ -23,6 +23,9 @@ const EVENTS = new Set(['api_request', 'api_error', 'user_prompt']);
 // OTLP's AggregationTemporality, as a number (the JSON encoding's rule) or its name (some encoders)
 const TEMPORALITY = { 1: 'delta', 2: 'cumulative', AGGREGATION_TEMPORALITY_DELTA: 'delta', AGGREGATION_TEMPORALITY_CUMULATIVE: 'cumulative' };
 const DAY_MS = 86400e3;
+const MAX_MS = 8.64e15;
+const validMs = (ms) => (typeof ms === 'number' && Number.isFinite(ms) && Math.abs(ms) < MAX_MS ? ms : 0);
+const plainObj = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
 // caps, so a runaway exporter can't grow memory or the disk: sessions in a day, sums in a session, series remembered
 const MAX_DAY_SESSIONS = 500, MAX_SUMS = 150, MAX_SESSIONS = 3000, MAX_SERIES = 20000, MAX_SEEN = 5000;
 
@@ -54,9 +57,9 @@ function seriesOf(name, res, attrs) {
 }
 /** OTLP times are nanoseconds since 1970: a decimal string (proto3 JSON's int64), a number, or { low, high }. */
 export function nanosToMs(v) {
-  if (typeof v === 'string' && /^\d+$/.test(v)) return v.length > 6 ? Number(v.slice(0, -6)) : 0;
-  if (typeof v === 'number' && Number.isFinite(v) && v > 0) return Math.floor(v / 1e6);
-  if (v && typeof v === 'object' && 'low' in v) return Math.floor(((Number(v.high) >>> 0) * 2 ** 32 + (Number(v.low) >>> 0)) / 1e6);
+  if (typeof v === 'string' && /^\d+$/.test(v)) return validMs(v.length > 6 ? Number(v.slice(0, -6)) : 0);
+  if (typeof v === 'number' && Number.isFinite(v) && v > 0) return validMs(Math.floor(v / 1e6));
+  if (v && typeof v === 'object' && 'low' in v) return validMs(Math.floor(((Number(v.high) >>> 0) * 2 ** 32 + (Number(v.low) >>> 0)) / 1e6));
   return 0;
 }
 const timeId = (v) => (v && typeof v === 'object' ? `${v.high}:${v.low}` : String(v ?? ''));
@@ -118,7 +121,12 @@ export function createOtel({ dir, keepDays = 30, now = () => Date.now(), cwdOf =
   let st = { v: 1, sess: {}, cum: {}, anonAt: 0, lastM: 0, lastL: 0 }, dirty = false;
   const seen = new Map();   // delta series -> the windows already counted (an exporter's retry sends the same one again)
   const seenEvents = new Map();   // event id -> when (the same, for the logs)
-  try { const j = JSON.parse(fs.readFileSync(STATE, 'utf8')); if (j?.v === 1) st = { ...st, ...j }; } catch { /* first run */ }
+  try {
+    const j = JSON.parse(fs.readFileSync(STATE, 'utf8'));
+    if (j && typeof j === 'object' && !Array.isArray(j) && j.v === 1) {
+      st = { ...st, ...j, sess: plainObj(j.sess), cum: plainObj(j.cum) };
+    }
+  } catch { /* first run */ }
   try {
     const oldest = dayKey(now() - keepDays * DAY_MS);
     for (const f of fs.readdirSync(dir)) {
@@ -147,7 +155,7 @@ export function createOtel({ dir, keepDays = 30, now = () => Date.now(), cwdOf =
   }
   // a session's record in a day; past the day's cap, the overflow's ('~', still counted, its own ledgers)
   function slot(at, sid) {
-    const k = dayKey(at || now());
+    const k = dayKey(validMs(at) || now());
     let d = days.get(k);
     if (!d) days.set(k, (d = { s: {} }));
     dirtyDays.add(k);

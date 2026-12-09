@@ -230,3 +230,36 @@ test('flush restores dirty flags on transient write error and saveSync writes at
     assert.equal(fs.readdirSync(dir).filter((n) => n.endsWith('.tmp')).length, 0);
   } finally { done(); }
 });
+
+test('malformed state.json and out-of-range nanosecond timestamps do not crash or write Invalid Date.json', () => {
+  assert.equal(nanosToMs('99999999999999999999999999'), 0);
+  assert.equal(nanosToMs(9e22), 0);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-otel-bad-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ v: 1, sess: null, cum: [] }));
+    const otel = createOtel({ dir, now: () => NOW, autoSave: false });
+    otel.ingest({
+      resourceMetrics: [{
+        scopeMetrics: [{
+          metrics: [{
+            name: 'claude_code.cost.usage',
+            sum: {
+              aggregationTemporality: 1,
+              dataPoints: [{
+                attributes: [{ key: 'session.id', value: { stringValue: A } }, { key: 'model', value: { stringValue: 'claude-sonnet-5' } }],
+                startTimeUnixNano: '1',
+                timeUnixNano: '99999999999999999999999999',
+                asDouble: 0.25,
+              }],
+            },
+          }],
+        }],
+      }],
+    });
+    otel.saveSync();
+    const files = fs.readdirSync(dir);
+    assert.ok(!files.some((f) => f.includes('Invalid')));
+    assert.ok(files.includes('2026-10-30.json'));
+    near(otel.report('today').total.usd, 0.25, 'fallback to today');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
