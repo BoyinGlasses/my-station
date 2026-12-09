@@ -46,9 +46,13 @@ export function createTrophies({ dataDir, claudeDir, today, deployRe, onChange, 
   const file = path.join(dataDir, 'totals.json');
   let t;
   try { t = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { t = null; }
-  if (!t || typeof t !== 'object') t = { since: Date.now(), live: {}, hist: null, lastDay: '', sids: [], earned: {} };
+  if (!t || typeof t !== 'object' || Array.isArray(t)) t = { since: Date.now(), live: {}, hist: null, lastDay: '', sids: [], earned: {} };
+  if (!t.live || typeof t.live !== 'object' || Array.isArray(t.live)) t.live = {};
+  if (!t.earned || typeof t.earned !== 'object' || Array.isArray(t.earned)) t.earned = {};
+  if (!Array.isArray(t.sids)) t.sids = [];
+  if (typeof t.since !== 'number') t.since = Date.now();
+  if (typeof t.lastDay !== 'string') t.lastDay = '';
   for (const k of KEYS) t.live[k] ||= 0;
-  t.earned ||= {}; t.sids ||= [];
   let dirty = !fs.existsSync(file), notifyAt = 0;
 
   const total = (k) => (k === 'open' ? 1 : (t.live[k] || 0) + (t.hist?.[k] || 0));

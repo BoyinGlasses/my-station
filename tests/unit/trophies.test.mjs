@@ -34,3 +34,14 @@ test('a session counts once however many prompts it gets', (t) => {
 test('every milestone has a known kind and a positive threshold', () => {
   for (const m of MILESTONES) { assert.ok(['plaque', 'cup', 'star', 'book', 'rocket', 'medal'].includes(m.kind), m.id); assert.ok(m.n > 0, m.id); }
 });
+
+test('malformed or partial totals.json does not crash startup', (t) => {
+  for (const raw of ['{}', '[]', 'null', '{"live":null,"earned":[],"sids":"bad"}']) {
+    const d = tmp(t);
+    fs.writeFileSync(path.join(d, 'totals.json'), raw);
+    const tr = createTrophies({ dataDir: d, claudeDir: tmp(t), today, deployRe: /x/, onChange: () => {} });
+    assert.equal(tr.pub().totals.prompts, 0);
+    tr.bump('prompts');
+    assert.equal(tr.pub().totals.prompts, 1);
+  }
+});
