@@ -21,30 +21,33 @@ function draw(look) {
   const group = new THREE.Group(); scene.add(group);
   const shadowM = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.16, depthWrite: false });
   const rigs = [], circle = new THREE.CircleGeometry(0.3, 32);
-  for (const c of CAST) {
-    const { root, P } = makeChibi({ ...c, look }); rigs.push(P);
-    const x = c.x * (look === 'toy' ? 1.28 : 1);   // the toy look's heads are wider
-    root.position.x = x; root.rotation.y = c.ry; group.add(root);
-    const sh = new THREE.Mesh(circle, shadowM); sh.rotation.x = -Math.PI / 2; sh.position.set(x, 0.002, 0); group.add(sh);
-  }
-  // frame the pair: their bounding box, a little air above the heads
-  const box = new THREE.Box3().setFromObject(group), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
-  const cam = new THREE.PerspectiveCamera(26, W / H, 0.05, 50);
-  const fitH = size.y * 1.12, fitW = (size.x * 1.15) / cam.aspect, fit = Math.max(fitH, fitW);
-  const dist = fit / 2 / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
-  cam.position.set(mid.x, mid.y + size.y * 0.12, mid.z + dist); cam.lookAt(mid.x, mid.y + size.y * 0.02, mid.z);
-
-  // HDR render, then the same tone mapping as the office (OutputPass), into 8-bit pixels we can read back
-  const hdr = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4 }), ldr = new THREE.WebGLRenderTarget(W, H);
-  const out = new OutputPass(), px = new Uint8Array(W * H * 4);
-  const clear = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
+  let hdr, ldr, out, clear, alpha;
+  const px = new Uint8Array(W * H * 4);
   try {
+    for (const c of CAST) {
+      const { root, P } = makeChibi({ ...c, look }); rigs.push(P);
+      const x = c.x * (look === 'toy' ? 1.28 : 1);   // the toy look's heads are wider
+      root.position.x = x; root.rotation.y = c.ry; group.add(root);
+      const sh = new THREE.Mesh(circle, shadowM); sh.rotation.x = -Math.PI / 2; sh.position.set(x, 0.002, 0); group.add(sh);
+    }
+    // frame the pair: their bounding box, a little air above the heads
+    const box = new THREE.Box3().setFromObject(group), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
+    const cam = new THREE.PerspectiveCamera(26, W / H, 0.05, 50);
+    const fitH = size.y * 1.12, fitW = (size.x * 1.15) / cam.aspect, fit = Math.max(fitH, fitW);
+    const dist = fit / 2 / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    cam.position.set(mid.x, mid.y + size.y * 0.12, mid.z + dist); cam.lookAt(mid.x, mid.y + size.y * 0.02, mid.z);
+
+    // HDR render, then the same tone mapping as the office (OutputPass), into 8-bit pixels we can read back
+    hdr = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4 });
+    ldr = new THREE.WebGLRenderTarget(W, H);
+    out = new OutputPass();
+    clear = renderer.getClearColor(new THREE.Color()); alpha = renderer.getClearAlpha();
     renderer.setRenderTarget(hdr); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, cam);
     out.render(renderer, ldr, hdr);
     renderer.readRenderTargetPixels(ldr, 0, 0, W, H, px);
   } finally {
-    renderer.setRenderTarget(null); renderer.setClearColor(clear, alpha);
-    hdr.dispose(); ldr.dispose(); out.dispose(); shadowM.dispose(); circle.dispose();
+    if (clear) { renderer.setRenderTarget(null); renderer.setClearColor(clear, alpha); }
+    hdr?.dispose(); ldr?.dispose(); out?.dispose(); shadowM.dispose(); circle.dispose();
     for (const P of rigs) disposeChibi(P);   // (the two rigs were made for this picture only)
   }
   const c = document.createElement('canvas'); c.width = W; c.height = H;
@@ -56,6 +59,7 @@ function draw(look) {
 
 /** Fills every [data-portrait] slot that is still empty (call when the Characters tab opens). */
 export function drawPortraits() {
+  if (!renderer) return;
   for (const slot of document.querySelectorAll('[data-portrait]')) {
     const look = slot.dataset.portrait;
     if (done.has(slot)) continue;

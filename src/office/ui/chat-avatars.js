@@ -20,18 +20,25 @@ function draw(look) {
   const scene = new THREE.Scene(); scene.environment = envDay;
   scene.add(new THREE.HemisphereLight('#FFF4DC', '#8E9A7C', 1.25));
   const key = new THREE.DirectionalLight('#FFF0D6', 1.7); key.position.set(-2, 4, 5); scene.add(key);
-  const { root, P } = makeChibi({ name: '', ...look, look: state.LOOK }); root.rotation.y = 0.18; scene.add(root);
-  // the head and the shoulders, like a profile photo: the top 64% of the figure, with the backdrop showing round it
-  const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
-  const cam = new THREE.PerspectiveCamera(24, 1, 0.05, 50), top = box.max.y, h = size.y * 0.64, cy = top - h * 0.47;
-  const dist = (h * 1.05) / 2 / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
-  cam.position.set(mid.x, cy + h * 0.06, mid.z + dist); cam.lookAt(mid.x, cy, mid.z);
-  const hdr = new THREE.WebGLRenderTarget(S, S, { type: THREE.HalfFloatType, samples: 4 }), ldr = new THREE.WebGLRenderTarget(S, S);
-  const out = new OutputPass(), px = new Uint8Array(S * S * 4), clear = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
+  let P, hdr, ldr, out, clear, alpha;
+  const px = new Uint8Array(S * S * 4);
   try {
+    const rig = makeChibi({ name: '', ...look, look: state.LOOK }); P = rig.P; rig.root.rotation.y = 0.18; scene.add(rig.root);
+    // the head and the shoulders, like a profile photo: the top 64% of the figure, with the backdrop showing round it
+    const box = new THREE.Box3().setFromObject(rig.root), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
+    const cam = new THREE.PerspectiveCamera(24, 1, 0.05, 50), top = box.max.y, h = size.y * 0.64, cy = top - h * 0.47;
+    const dist = (h * 1.05) / 2 / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    cam.position.set(mid.x, cy + h * 0.06, mid.z + dist); cam.lookAt(mid.x, cy, mid.z);
+    hdr = new THREE.WebGLRenderTarget(S, S, { type: THREE.HalfFloatType, samples: 4 });
+    ldr = new THREE.WebGLRenderTarget(S, S);
+    out = new OutputPass();
+    clear = renderer.getClearColor(new THREE.Color()); alpha = renderer.getClearAlpha();
     renderer.setRenderTarget(hdr); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, cam);
     out.render(renderer, ldr, hdr); renderer.readRenderTargetPixels(ldr, 0, 0, S, S, px);
-  } finally { renderer.setRenderTarget(null); renderer.setClearColor(clear, alpha); hdr.dispose(); ldr.dispose(); out.dispose(); disposeChibi(P); }
+  } finally {
+    if (clear) { renderer.setRenderTarget(null); renderer.setClearColor(clear, alpha); }
+    hdr?.dispose(); ldr?.dispose(); out?.dispose(); if (P) disposeChibi(P);
+  }
   // a soft backdrop like a profile photo's, then the figure over it
   const c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d'), [a, b] = BG[hash(look.shirt + look.hair) % BG.length], grad = g.createLinearGradient(0, 0, 0, S);
@@ -44,10 +51,12 @@ function draw(look) {
 }
 function next() {
   busy = false;
+  if (!renderer) return;
   const [k, job] = waiting.entries().next().value || [];
   if (!k) return;
   busy = true;
   requestAnimationFrame(() => {
+    if (!renderer) { busy = false; return; }
     let url = null; try { url = draw(job.look); } catch (err) { console.error(err); }
     cache.set(k, url); waiting.delete(k);
     for (const el of job.els) if (url) { el.style.backgroundImage = `url(${url})`; el.textContent = ''; }
@@ -65,7 +74,7 @@ export function avatar(p, size = 40) {
   const url = cache.get(k);
   if (url) { el.style.backgroundImage = `url(${url})`; return el; }
   el.textContent = initials(p.name);
-  if (cache.has(k)) return el;   // (it failed to draw: the initials stay)
+  if (!renderer || cache.has(k)) return el;   // (no WebGL yet, or it failed to draw: the initials stay)
   const job = waiting.get(k) || { look: p.look, els: [] }; job.els.push(el); waiting.set(k, job);
   if (!busy) next();
   return el;
