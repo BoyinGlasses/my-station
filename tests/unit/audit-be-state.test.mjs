@@ -170,3 +170,75 @@ test('transcripts.readLog tolerates null content blocks and imageId schedules un
   assert.equal(saved[imgId], path.resolve(path.join(root, 'shot.png')));
   assert.equal(fs.readdirSync(root).filter((n) => n.endsWith('.tmp')).length, 0);
 });
+
+test('vscode extension validates port bounds and guards webview disposal across async health checks', async (t) => {
+  const Module = (await import('node:module')).default;
+  const http = (await import('node:http')).default;
+  const extPath = path.resolve('vscode-extension/extension.js');
+  let configuredPort = 99999;
+  let provider = null;
+  const fakeVscode = {
+    env: { language: 'en' },
+    workspace: { getConfiguration: () => ({ get: () => configuredPort }) },
+    window: { registerWebviewViewProvider: (_id, p) => { provider = p; return { dispose() {} }; } },
+  };
+  const origLoad = Module._load;
+  const origGet = http.get;
+  const seenPorts = [];
+  let releaseHealth = null;
+  http.get = (opts, cb) => {
+    seenPorts.push(opts.port);
+    const listeners = {};
+    const req = { on(ev, fn) { listeners[ev] = fn; return req; }, destroy() {} };
+    releaseHealth = () => cb({ statusCode: 200, resume() {} });
+    return req;
+  };
+  Module._load = function (request, parent, isMain) {
+    if (request === 'vscode') return fakeVscode;
+    return origLoad.call(this, request, parent, isMain);
+  };
+  t.after(() => {
+    Module._load = origLoad;
+    http.get = origGet;
+    delete Module._cache[extPath];
+  });
+
+  delete Module._cache[extPath];
+  const ext = Module.createRequire(import.meta.url)(extPath);
+  ext.activate({ subscriptions: [] });
+  assert.ok(provider);
+
+  // Invalid port (>65535) falls back to 4310, and disposing mid-flight blocks writing webview.html
+  let htmlWrites = 0;
+  let disposeCb = null;
+  const view1 = {
+    visible: true,
+    webview: { set html(_v) { htmlWrites++; } },
+    onDidChangeVisibility: () => {},
+    onDidDispose: (fn) => { disposeCb = fn; },
+  };
+  provider.resolveWebviewView(view1);
+  assert.equal(seenPorts.at(-1), 4310);
+  disposeCb();
+  releaseHealth();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(htmlWrites, 0, 'disposed view must not receive webview.html assignment');
+
+  // Negative/float ports also fall back to 4310, while valid integer port is honored
+  for (const [bad, exp] of [[-1, 4310], [4310.5, 4310], [0, 4310], [5123, 5123]]) {
+    configuredPort = bad;
+    let html = '';
+    let onDispose = null;
+    provider.resolveWebviewView({
+      visible: true,
+      webview: { set html(v) { html = v; } },
+      onDidChangeVisibility: () => {},
+      onDidDispose: (fn) => { onDispose = fn; },
+    });
+    assert.equal(seenPorts.at(-1), exp);
+    releaseHealth();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(html.includes(`127.0.0.1:${exp}`));
+    onDispose();
+  }
+});

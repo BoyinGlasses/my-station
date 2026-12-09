@@ -4,9 +4,15 @@
 const vscode = require('vscode');
 const http = require('http');
 
+const validPort = (v) => {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : 4310;
+};
 const up = (port) => new Promise((resolve) => {
-  const req = http.get({ host: '127.0.0.1', port, path: '/health', timeout: 2000 }, (res) => { res.resume(); resolve(res.statusCode === 200); });
-  req.on('error', () => resolve(false)); req.on('timeout', () => { req.destroy(); resolve(false); });
+  try {
+    const req = http.get({ host: '127.0.0.1', port, path: '/health', timeout: 2000 }, (res) => { res.resume(); resolve(res.statusCode === 200); });
+    req.on('error', () => resolve(false)); req.on('timeout', () => { req.destroy(); resolve(false); });
+  } catch { resolve(false); }
 });
 const page = (body, port) => `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src http://127.0.0.1:${port}; style-src 'unsafe-inline';">
@@ -16,21 +22,23 @@ iframe{display:block;width:100%;height:100%;border:0}p{margin:16px}code{color:#E
 function activate(context) {
   const provider = {
     resolveWebviewView(view) {
-      let shown = '', timer = null;
+      let shown = '', timer = null, disposed = false;
       const show = async () => {
-        const port = Number(vscode.workspace.getConfiguration('myOffice').get('port')) || 4310;
+        if (disposed) return;
+        const port = validPort(vscode.workspace.getConfiguration('myOffice').get('port'));
         const want = (await up(port)) ? `office:${port}` : 'down';
-        if (want === shown) return;
+        if (disposed || want === shown) return;
         shown = want;
         view.webview.html = want === 'down'
           ? page(`<p>${vscode.env.language.startsWith('vi') ? 'My Station chưa chạy. Bật bằng lệnh' : "My Station isn't running. Start it with"} <code>my-station start</code>.</p>`, port)
           : page(`<iframe src="http://127.0.0.1:${port}/panel?embed=ide" title="My Station"></iframe>`, port);
       };
-      show();
-      const poll = () => { if (view.visible) show(); };
+      const safeShow = () => { show().catch(() => {}); };
+      safeShow();
+      const poll = () => { if (!disposed && view.visible) safeShow(); };
       timer = setInterval(poll, 10_000);
-      view.onDidChangeVisibility(() => { if (view.visible) show(); });
-      view.onDidDispose(() => clearInterval(timer));
+      view.onDidChangeVisibility(() => { if (!disposed && view.visible) safeShow(); });
+      view.onDidDispose(() => { disposed = true; clearInterval(timer); });
     },
   };
   context.subscriptions.push(vscode.window.registerWebviewViewProvider('myOffice.panel', provider, { webviewOptions: { retainContextWhenHidden: true } }));
