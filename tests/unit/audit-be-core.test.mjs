@@ -442,3 +442,24 @@ test('POST /api/todos is allowed over Cloudflare tunnel while Mac-only endpoints
     fs.rmSync(fakeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 });
+
+test('prepack removeSourceMaps deletes nested Turbopack bracketed .map files while preserving bundles', async () => {
+  const { removeSourceMaps } = await import('../../scripts/prepack.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-prepack-'));
+  try {
+    const chunks = path.join(dir, 'server', 'chunks');
+    fs.mkdirSync(chunks, { recursive: true });
+    const map1 = path.join(chunks, '[root-of-the-server]__abc.js.map');
+    const map2 = path.join(chunks, '[turbopack]_runtime.js.map');
+    const keepJs = path.join(chunks, '[turbopack]_runtime.js');
+    fs.writeFileSync(map1, '{}');
+    fs.writeFileSync(map2, '{}');
+    fs.writeFileSync(keepJs, 'console.log(1);');
+    assert.equal(removeSourceMaps(dir), 2);
+    assert.equal(fs.existsSync(map1), false);
+    assert.equal(fs.existsSync(map2), false);
+    assert.equal(fs.existsSync(keepJs), true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
