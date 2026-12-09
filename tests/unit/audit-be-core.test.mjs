@@ -476,3 +476,39 @@ test('server creates missing LOG_FILE parent directories without crashing on sta
     fs.rmSync(logRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 });
+
+test('tasks.stop() stops all active task processes and server shutdown flushes tenure and tasks', { timeout: 15_000 }, async () => {
+  const { createTasks } = await import('../../server/tasks.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-stopall-'));
+  const hang = path.join(dir, 'hang.mjs');
+  fs.writeFileSync(hang, 'setTimeout(() => {}, 30000);');
+  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+  let stoppedTask = null;
+  try {
+    let doneResolve;
+    const done = new Promise((r) => { doneResolve = r; });
+    const tasks = createTasks({
+      dataDir: dir,
+      claude: () => ({ file: process.execPath, args: [hang] }),
+      env: () => process.env,
+      onDone: (t) => { stoppedTask = t; doneResolve(); },
+    });
+    const r = tasks.start({ dir, text: 'wait forever' });
+    assert.equal(r.ok, true);
+    const pid = tasks.get(r.task.id).pid;
+    assert.ok(pid > 0 && alive(pid));
+    assert.equal(tasks.stop(''), false, 'empty id must not stop all tasks');
+    assert.equal(alive(pid), true);
+    assert.equal(tasks.stop(), true, 'tasks.stop() with no args stops all active tasks');
+    await Promise.race([done, new Promise((_, rej) => setTimeout(() => rej(new Error('task did not exit')), 4000))]);
+    assert.equal(stoppedTask.stopped, true);
+    for (let i = 0; i < 40 && alive(pid); i++) await new Promise((r2) => setTimeout(r2, 25));
+    assert.equal(alive(pid), false);
+
+    const src = fs.readFileSync(new URL('../../server/index.mjs', import.meta.url), 'utf8');
+    assert.match(src, /process\.on\('exit',[\s\S]*tenure\.save\(\)/);
+    assert.match(src, /for \(const sig of \['SIGTERM', 'SIGINT'\]\)[\s\S]*tasks\.stop\(\)/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+});

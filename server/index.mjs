@@ -1859,8 +1859,8 @@ function setModels({ main, sub, force, split }) {
   return out;
 }
 // (the office stopping: cloudflared keeps going for when it comes back; staying awake ends with it, caffeinate -w)
-process.on('exit', () => { cleanupTunnel(); saveStateSync(); trophies.saveSync(); otel.saveSync(); });
-for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => process.exit(0));
+process.on('exit', () => { cleanupTunnel(); saveStateSync(); trophies.saveSync(); otel.saveSync(); tenure.save(); });
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { tasks.stop(); process.exit(0); });
 
 server.listen(PORT, HOST, () => {
   syncLan();

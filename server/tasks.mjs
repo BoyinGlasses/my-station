@@ -198,9 +198,18 @@ export function createTasks({ dataDir, claude, codex = () => null, opencode = ()
     t.result = String(result || ''); if (error) t.error = String(error).slice(0, 300);
     end(t); return true;
   }
-  /** Stops a task: a `-p` run's whole process group (the commands it started too); a background session with `claude
-      stop` (its conversation is kept). */
+  /** Stops one task by id, or all active tasks when called without an id (shutdown). */
   function stop(id) {
+    if (id === undefined) {
+      let any = false;
+      for (const t of [...running.values()]) {
+        t.stopped = true;
+        if (t.proc) stopProcess(t.proc);
+        else if (t.mode === 'bg' && t.job) bg.stop(t.bin, t.job, t.env).catch(() => false);
+        any = true;
+      }
+      return any;
+    }
     const t = running.get(id); if (!t) return false;
     t.stopped = true;   // (on purpose: its card says stopped, not failed)
     if (t.cancel) { t.cancel().catch(() => { stopProcess(t.proc); end(t); }); return true; }
