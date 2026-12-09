@@ -101,9 +101,11 @@ function shredTrip(w) {
     at: () => { SH.fill = Math.min(1, SH.fill + 0.2); return tr('people.shred.done'); },
     done: () => { w.shred = false; w.hurry = false; const s = sessions.get(w.id); if (s?.status === 'work' && w.anim === 'tidy') w.anim = 'type'; } });
 }
+let stackMat = null;
 function hold(w) {
   if (held.has(w)) return;
-  const m = new THREE.Mesh(stackGeo(4), mat('#FBFBF7', { roughness: 0.9 })); m.userData.noMerge = true;
+  stackMat ||= mat('#FBFBF7', { roughness: 0.9 });
+  const m = new THREE.Mesh(stackGeo(4), stackMat); m.userData.noMerge = true;
   held.set(w, m); w.carry = 'box';
 }
 function drop(w) { const m = held.get(w); if (!m) return; m.removeFromParent(); m.geometry.dispose(); held.delete(w); if (w.carry === 'box') w.carry = null; }
