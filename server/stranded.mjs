@@ -16,7 +16,7 @@ const MAX_REPOS = 30, MAX_PER_REPO = 40, MAX_ITEMS = 60, POOL = 3;
 // (GIT_OPTIONAL_LOCKS=0: never take the index lock while Claude is committing in the same folder; LC_ALL=C: git's own
 // words, which the parsing below reads, stay English)
 function git(args, cwd, timeout = 5000) {
-  return new Promise((resolve) => execFile('git', args, { cwd, timeout, maxBuffer: 8 << 20, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' } },
+  return new Promise((resolve) => execFile('git', args, { cwd, timeout, maxBuffer: 8 << 20, windowsHide: true, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' } },
     (err, out, errOut) => resolve(err ? { ok: false, out: String(out || ''), err: String(errOut || err.message || '') } : { ok: true, out: String(out) })));
 }
 const normWin = (p) => (p && process.platform === 'win32' ? p.replace(/^[a-z]:/, (c) => c.toUpperCase()) : p);
