@@ -1,18 +1,24 @@
 // "Hoàn tác lượt cuối" (server/undo.mjs): in the session drawer, what undoing the last turn would do to each file, two
 // clicks to do it, then what was done and "Tell Claude" (it doesn't know its files were put back otherwise).
 import { $, el, hhmm, short } from '../core/env.js';
+import { state } from '../core/state.js';
 import { TOKEN } from '../net/live.js';
 import { toast } from './activity.js';
+import { tab } from './session-drawer.js';
 import { t as tr } from '../../i18n/index.js';
 
 const tq = (q = '') => `${q}${TOKEN ? `${q ? '&' : '?'}k=${encodeURIComponent(TOKEN)}` : ''}`;
 const post = (body) => fetch(tq('/api/undo'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((x) => x.json()).catch(() => null);
 const base = (f) => String(f).split(/[\\/]/).pop();
+let openSeq = 0;
 
 /** Shows it in the drawer's body for session `s`; back() returns to the drawer's tabs. */
 export async function openUndo(s, back) {
+  const seq = ++openSeq;
+  const alive = () => seq === openSeq && state.selectedId === s.id && tab === 'undo';
   const body = $('ds-body'); body.replaceChildren(el('p', 'chat-empty', tr('drawer.loadingChat')));
   let d = null; try { d = await (await fetch(tq(`/api/undo?id=${encodeURIComponent(s.id)}`))).json(); } catch { /* unreachable */ }
+  if (!alive()) return;
   const box = el('div', 'undo'), cancel = el('button', 'btn btn--sm', tr('drawer.undo.cancel')); cancel.type = 'button'; cancel.addEventListener('click', back);
   if (!d?.ok) { box.append(el('p', 'muted', tr('drawer.unreachable')), cancel); body.replaceChildren(box); return; }
   box.append(el('h3', 'undo-h', tr('drawer.undo.btn')), el('p', 'undo-intro', tr('drawer.undo.intro', { prompt: short(d.prompt, 80), time: hhmm(d.at) })));
@@ -31,8 +37,8 @@ export async function openUndo(s, back) {
     if (!go.classList.contains('is-sure')) { go.classList.add('is-sure'); go.textContent = tr('drawer.undo.sure'); clearTimeout(armT); armT = setTimeout(() => { if (go.isConnected) { go.classList.remove('is-sure'); go.textContent = tr('drawer.undo.go', { n }); } }, 8000); return; }   // (8 s for the second click: a phone, a slow machine)
     go.disabled = cancel.disabled = true;
     const r = await post({ id: s.id });
-    if (!r?.ok) { toast(r?.message || tr('drawer.unreachable'), 7000); openUndo(s, back); return; }
-    done(s, r, back);
+    if (!r?.ok) { toast(r?.message || tr('drawer.unreachable'), 7000); if (alive()) openUndo(s, back); return; }
+    if (alive()) done(s, r, back);
   });
   acts.append(go, cancel); box.append(acts);
   body.replaceChildren(box);
