@@ -328,3 +328,60 @@ test('hooks/send.mjs uses node:http without undici headersTimeout and honors exp
     await new Promise((r) => srv.close(r));
   }
 });
+
+test('tunnel kills starting cloudflared on stopTunnel and resets download state after failure', { timeout: 15_000 }, async () => {
+  const { createTunnel } = await import('../../server/tunnel.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-tunnel-audit-'));
+  const slowCf = path.join(dir, 'slow-cf.mjs');
+  fs.writeFileSync(slowCf, 'setTimeout(() => {}, 30000);');
+  const port = await freePort();
+  const tPort = await freePort();
+  const srv = http.createServer((_req, res) => res.end('ok'));
+  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+  const store = new Map([['tunnel', true]]);
+  const prefs = { get: (k) => store.get(k), set: (k, v) => (v === undefined ? store.delete(k) : store.set(k, v)) };
+  const prevCmd = process.env.STATION_TUNNEL_CMD, prevOfficeCmd = process.env.OFFICE_TUNNEL_CMD, prevPort = process.env.STATION_TUNNEL_PORT, prevPath = process.env.PATH, prevFetch = globalThis.fetch;
+  process.env.STATION_TUNNEL_CMD = slowCf;
+  process.env.STATION_TUNNEL_PORT = String(tPort);
+  try {
+    const t = createTunnel({
+      dataDir: dir, port, host: '127.0.0.1', prefs, server: srv,
+      osAdapter: { processes: async () => ({ procs: new Map() }) }, alive,
+      actionLog: path.join(dir, 'actions.log'), tr: (k) => k, currentPin: () => '482913',
+      rcAtStartup: () => false, bgOut: () => null, pushOut: () => {}, isOffline: () => false,
+    });
+    const starting = t.startTunnel();
+    let pid = 0;
+    for (let i = 0; i < 60 && !pid; i++) {
+      try { pid = Number(fs.readFileSync(path.join(dir, 'tunnel.pid'), 'utf8').trim()); } catch { /* wait */ }
+      if (!pid) await new Promise((r) => setTimeout(r, 30));
+    }
+    assert.ok(pid > 0 && alive(pid), 'cloudflared child started');
+    assert.equal(t.tunnel.pid, 0, 'still in starting phase before tunnelUp');
+
+    t.stopTunnel();
+    await starting;
+    for (let i = 0; i < 40 && alive(pid); i++) await new Promise((r) => setTimeout(r, 30));
+    assert.equal(alive(pid), false, 'stopTunnel must kill startingPid instead of leaking orphan');
+    assert.equal(t.tunnel.state, 'off');
+
+    // Now test setTunnelDomain when cloudflared is absent and download fails: state must not wedge at 'download'.
+    delete process.env.STATION_TUNNEL_CMD;
+    delete process.env.OFFICE_TUNNEL_CMD;
+    process.env.PATH = dir;
+    globalThis.fetch = async () => ({ ok: false, status: 503 });
+    const res = t.setTunnelDomain('station.example.com');
+    assert.equal(res.ok, true);
+    for (let i = 0; i < 60 && t.tunnelOut().domain?.state !== 'error'; i++) await new Promise((r) => setTimeout(r, 25));
+    assert.equal(t.tunnelOut().domain?.state, 'error');
+    assert.equal(t.tunnel.state, 'off', 'tunnel.state must reset from download on failure');
+  } finally {
+    if (prevCmd === undefined) delete process.env.STATION_TUNNEL_CMD; else process.env.STATION_TUNNEL_CMD = prevCmd;
+    if (prevOfficeCmd === undefined) delete process.env.OFFICE_TUNNEL_CMD; else process.env.OFFICE_TUNNEL_CMD = prevOfficeCmd;
+    if (prevPort === undefined) delete process.env.STATION_TUNNEL_PORT; else process.env.STATION_TUNNEL_PORT = prevPort;
+    process.env.PATH = prevPath;
+    globalThis.fetch = prevFetch;
+    srv.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+});

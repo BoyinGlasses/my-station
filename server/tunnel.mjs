@@ -30,6 +30,7 @@ export function createTunnel({
   setInterval(syncLan, 30_000).unref();
 
   const tunnel = { state: 'off', url: '', host: '', error: '', pid: 0, srv: null, port: 0, tries: 0, gen: 0, watch: null };
+  let startingPid = 0;
   const TUNNEL_PID = path.join(dataDir, 'tunnel.pid');
   const CF_BIN = path.join(dataDir, 'bin', process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared');
   const TUNNEL_FILE = path.join(dataDir, 'tunnel.json');
@@ -64,16 +65,21 @@ export function createTunnel({
     const arch = process.arch === 'arm64' ? 'arm64' : 'amd64';
     const asset = { darwin: `cloudflared-darwin-${arch}.tgz`, linux: `cloudflared-linux-${arch}`, win32: 'cloudflared-windows-amd64.exe' }[process.platform];
     if (!asset) throw new Error(tr('server.tunnel.noPlatform'));
+    const prevState = tunnel.state;
     tunnel.state = 'download';
-    const r = await fetch(`https://github.com/cloudflare/cloudflared/releases/latest/download/${asset}`, { signal: AbortSignal.timeout(180_000) });
-    if (!r.ok) throw new Error(tr('server.tunnel.downloadFailed', { status: r.status }));
-    fs.mkdirSync(path.dirname(CF_BIN), { recursive: true });
-    const tmp = `${CF_BIN}.download`;
-    fs.writeFileSync(tmp, Buffer.from(await r.arrayBuffer()));
-    if (asset.endsWith('.tgz')) { await new Promise((resolve, reject) => execFile('tar', ['-xzf', tmp, '-C', path.dirname(CF_BIN)], (err) => (err ? reject(err) : resolve()))); fs.rmSync(tmp, { force: true }); }
-    else fs.renameSync(tmp, CF_BIN);
-    fs.chmodSync(CF_BIN, 0o755);
-    return CF_BIN;
+    try {
+      const r = await fetch(`https://github.com/cloudflare/cloudflared/releases/latest/download/${asset}`, { signal: AbortSignal.timeout(180_000) });
+      if (!r.ok) throw new Error(tr('server.tunnel.downloadFailed', { status: r.status }));
+      fs.mkdirSync(path.dirname(CF_BIN), { recursive: true });
+      const tmp = `${CF_BIN}.download`;
+      fs.writeFileSync(tmp, Buffer.from(await r.arrayBuffer()));
+      if (asset.endsWith('.tgz')) { await new Promise((resolve, reject) => execFile('tar', ['-xzf', tmp, '-C', path.dirname(CF_BIN)], (err) => (err ? reject(err) : resolve()))); fs.rmSync(tmp, { force: true }); }
+      else fs.renameSync(tmp, CF_BIN);
+      fs.chmodSync(CF_BIN, 0o755);
+      return CF_BIN;
+    } finally {
+      if (tunnel.state === 'download') tunnel.state = prevState === 'starting' ? 'starting' : 'off';
+    }
   }
 
   async function isCloudflared(pid) {
@@ -117,26 +123,32 @@ export function createTunnel({
     const step = (state) => { job.state = state; };
     const fail = (key, vars) => { job.state = 'error'; job.note = tr(key, vars); };
     (async () => {
-      const rawCmd = await cloudflared(), cmd = cliCommand(rawCmd) || { file: rawCmd };
-      const run = (args, timeout) => new Promise((resolve) => execFile(cmd.file, [...(cmd.args || []), ...args], { timeout, maxBuffer: 4 << 20, windowsHide: true }, (err, out, errOut) => resolve({ ok: !err, out: String(out || ''), err: String(errOut || '') })));
-      if (!fs.existsSync(path.join(CF_HOME, 'cert.pem'))) {
-        const r = await run(['tunnel', 'login'], 5 * 60e3);
-        if (!r.ok || !fs.existsSync(path.join(CF_HOME, 'cert.pem'))) { fail('server.tunnel.loginFailed'); return; }
+      try {
+        const rawCmd = await cloudflared(), cmd = cliCommand(rawCmd) || { file: rawCmd };
+        const run = (args, timeout) => new Promise((resolve) => execFile(cmd.file, [...(cmd.args || []), ...args], { timeout, maxBuffer: 4 << 20, windowsHide: true }, (err, out, errOut) => resolve({ ok: !err, out: String(out || ''), err: String(errOut || '') })));
+        if (!fs.existsSync(path.join(CF_HOME, 'cert.pem'))) {
+          const r = await run(['tunnel', 'login'], 5 * 60e3);
+          if (!r.ok || !fs.existsSync(path.join(CF_HOME, 'cert.pem'))) { fail('server.tunnel.loginFailed'); return; }
+        }
+        step('create');
+        const idOf = async () => { const r = await run(['tunnel', 'list', '-o', 'json'], 60e3); try { return JSON.parse(r.out).find((t) => t.name === NAMED)?.id || ''; } catch { return ''; } };
+        let id = await idOf();
+        if (!id) { await run(['tunnel', 'create', NAMED], 60e3); id = await idOf(); }
+        const cred = id && path.join(CF_HOME, `${id}.json`);
+        if (!id || !fs.existsSync(cred)) { fail(id ? 'server.tunnel.noCred' : 'server.tunnel.createFailed', { name: NAMED }); return; }
+        step('route');
+        const r = await run(['tunnel', 'route', 'dns', NAMED, domainHost], 60e3);
+        if (!r.ok && !/already configured to route to your tunnel/i.test(r.err + r.out)) { fail(/already exists/i.test(r.err + r.out) ? 'server.tunnel.hostTaken' : 'server.tunnel.routeFailed', { host: domainHost }); return; }
+        prefs.set('tunnelNamed', { id, host: domainHost, cred });
+        fsp.appendFile(actionLog, `${new Date().toISOString()} tunnel fixed address ${domainHost}\n`).catch(() => {});
+        step('done');
+        again();
+      } catch (e) {
+        fail('server.tunnel.routeFailed', { host: String(e?.message || e).slice(0, 80) });
+      } finally {
+        if (tunnel.state === 'download') tunnel.state = 'off';
       }
-      step('create');
-      const idOf = async () => { const r = await run(['tunnel', 'list', '-o', 'json'], 60e3); try { return JSON.parse(r.out).find((t) => t.name === NAMED)?.id || ''; } catch { return ''; } };
-      let id = await idOf();
-      if (!id) { await run(['tunnel', 'create', NAMED], 60e3); id = await idOf(); }
-      const cred = id && path.join(CF_HOME, `${id}.json`);
-      if (!id || !fs.existsSync(cred)) { fail(id ? 'server.tunnel.noCred' : 'server.tunnel.createFailed', { name: NAMED }); return; }
-      step('route');
-      const r = await run(['tunnel', 'route', 'dns', NAMED, domainHost], 60e3);
-      if (!r.ok && !/already configured to route to your tunnel/i.test(r.err + r.out)) { fail(/already exists/i.test(r.err + r.out) ? 'server.tunnel.hostTaken' : 'server.tunnel.routeFailed', { host: domainHost }); return; }
-      prefs.set('tunnelNamed', { id, host: domainHost, cred });
-      fsp.appendFile(actionLog, `${new Date().toISOString()} tunnel fixed address ${domainHost}\n`).catch(() => {});
-      step('done');
-      again();
-    })().catch((e) => fail('server.tunnel.routeFailed', { host: String(e?.message || e).slice(0, 80) }));
+    })();
     return { ok: true };
   }
 
@@ -185,23 +197,41 @@ export function createTunnel({
       if (saved?.url && saved.port === tunnel.port && saved.pid > 1 && alive(saved.pid) && (await isCloudflared(saved.pid)) && (want ? saved.url === want : /trycloudflare/.test(saved.url))) { tunnelUp(saved.pid, saved.url); return; }
       await killStaleTunnel();
       const rawCmd = await cloudflared(), cmd = cliCommand(rawCmd) || { file: rawCmd };
-      if (gen !== tunnel.gen || !prefs.get('tunnel')) return;
+      if (gen !== tunnel.gen || !prefs.get('tunnel')) {
+        if (gen === tunnel.gen && (tunnel.state === 'starting' || tunnel.state === 'download')) tunnel.state = 'off';
+        return;
+      }
       tunnel.state = 'starting';
       fs.writeFileSync(TUNNEL_LOG, '');
       const out = fs.openSync(TUNNEL_LOG, 'a');
       const args = named ? ['tunnel', '--no-autoupdate', 'run', '--url', `http://127.0.0.1:${tunnel.port}`, '--credentials-file', named.cred, named.id] : ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${tunnel.port}`];
       const proc = spawn(cmd.file, [...(cmd.args || []), ...args], { stdio: ['ignore', out, out], detached: true, windowsHide: true });
       fs.closeSync(out); proc.unref();
+      startingPid = proc.pid || 0;
       proc.on('error', (err) => { tunnel.error = String(err.message || err).slice(0, 200); });
+      if (gen !== tunnel.gen) {
+        if (proc.pid) { try { process.kill(proc.pid, 'SIGTERM'); } catch { /* gone */ } }
+        if (startingPid === proc.pid) startingPid = 0;
+        return;
+      }
       try { fs.writeFileSync(TUNNEL_PID, String(proc.pid)); } catch { /* read-only data */ }
       const t0 = Date.now();
       await new Promise((resolve) => {
         const look = () => {
-          if (gen !== tunnel.gen) { resolve(); return; }
+          if (gen !== tunnel.gen) {
+            if (proc.pid) { try { process.kill(proc.pid, 'SIGTERM'); } catch { /* gone */ } }
+            if (startingPid === proc.pid) startingPid = 0;
+            resolve(); return;
+          }
           let log = ''; try { log = fs.readFileSync(TUNNEL_LOG, 'utf8'); } catch { /* not yet */ }
           const m = named ? (/Registered tunnel connection/.test(log) ? [want] : null) : /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(log);
-          if (m) { tunnelUp(proc.pid, m[0]); resolve(); return; }
-          if (!alive(proc.pid) || Date.now() - t0 > 90_000) { tunnel.state = 'error'; tunnel.error ||= clip(oneLine(log.split('\n').filter(Boolean).pop() || tr('server.tunnel.dropped')), 200); try { process.kill(proc.pid); } catch { /* gone */ } resolve(); return; }
+          if (m) { if (startingPid === proc.pid) startingPid = 0; tunnelUp(proc.pid, m[0]); resolve(); return; }
+          if (!alive(proc.pid) || Date.now() - t0 > 90_000) {
+            if (startingPid === proc.pid) startingPid = 0;
+            tunnel.state = 'error'; tunnel.error ||= clip(oneLine(log.split('\n').filter(Boolean).pop() || tr('server.tunnel.dropped')), 200);
+            try { process.kill(proc.pid); } catch { /* gone */ }
+            resolve(); return;
+          }
           setTimeout(look, 500);
         };
         look();
@@ -215,7 +245,9 @@ export function createTunnel({
   function stopTunnel() {
     tunnel.gen++;
     keepAwake(false); clearInterval(tunnel.watch);
-    if (tunnel.pid) { try { process.kill(tunnel.pid, 'SIGTERM'); } catch { /* gone */ } }
+    const pids = new Set([tunnel.pid, startingPid].filter(Boolean));
+    startingPid = 0;
+    for (const pid of pids) { try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ } }
     fs.rmSync(TUNNEL_PID, { force: true }); fs.rmSync(TUNNEL_FILE, { force: true });
     if (tunnel.srv) { tunnel.srv.close(); tunnel.srv.closeAllConnections?.(); tunnel.srv = null; tunnel.port = 0; }
     Object.assign(tunnel, { state: 'off', url: '', host: '', error: '', tries: 0, pid: 0 });
