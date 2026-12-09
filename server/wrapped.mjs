@@ -8,7 +8,8 @@ import readline from 'node:readline';
 const WORK = new Set(['think', 'read', 'edit', 'shell', 'web', 'agent']), WAIT = new Set(['wait', 'turn']);
 const STAT_KEYS = ['prompts', 'edit', 'read', 'cmd', 'web', 'deploy'];
 const dayName = (d) => new Date(`${d}T12:00:00`).getDay();
-let cache = null;
+const cache = new Map();     // `${replayDir}:${days}` -> { at, data }
+const inflight = new Map();  // `${replayDir}:${days}` -> Promise<data>
 
 async function readDay(file) {
   const items = [];
@@ -34,8 +35,22 @@ function unionMs(list) {
 }
 
 /** @param {{ replayDir: string, buildTimeline: Function, days?: number }} o */
-export async function weekSummary({ replayDir, buildTimeline, days = 7 }) {
-  if (cache && Date.now() - cache.at < 5 * 60e3) return cache.data;
+export function weekSummary({ replayDir, buildTimeline, days = 7 }) {
+  const cacheKey = `${replayDir}:${days}`;
+  const hit = cache.get(cacheKey);
+  if (hit && Date.now() - hit.at < 5 * 60e3) return Promise.resolve(hit.data);
+  if (inflight.has(cacheKey)) return inflight.get(cacheKey);
+  const job = computeWeekSummary({ replayDir, buildTimeline, days }).then((data) => {
+    cache.delete(cacheKey);
+    cache.set(cacheKey, { at: Date.now(), data });
+    if (cache.size > 32) cache.delete(cache.keys().next().value);
+    return data;
+  }).finally(() => inflight.delete(cacheKey));
+  inflight.set(cacheKey, job);
+  return job;
+}
+
+async function computeWeekSummary({ replayDir, buildTimeline, days }) {
   const files = (await fs.promises.readdir(replayDir).catch(() => [])).filter((n) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(n)).sort().slice(-days);
   const perDay = [], projects = new Map(), costs = new Map(), names = new Set();
   const out = { from: null, to: null, days: files.length, hoursSum: 0, hoursWall: 0, waitHours: 0, stats: Object.fromEntries(STAT_KEYS.map((k) => [k, 0])), commits: 0, pushes: 0, longestMin: 0 };
@@ -89,6 +104,5 @@ export async function weekSummary({ replayDir, buildTimeline, days = 7 }) {
     projects: top.slice(0, 5).map(([name, ms]) => ({ name, hours: Math.round((ms / 36e5) * 10) / 10 })),
     busiest, perDay,
   };
-  cache = { at: Date.now(), data };
   return data;
 }
