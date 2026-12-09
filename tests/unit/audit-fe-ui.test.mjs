@@ -294,10 +294,9 @@ test('setLedMood does not lock ledMood while 3D rack leds are empty', async () =
 
 test('dictate fires onEnd once on natural end and does not re-fire on subsequent error/stop', async () => {
   let recInst = null;
-  class FakeSR {
-    constructor() { recInst = this; }
-    start() {}
-    stop() {}
+  function FakeSR() {
+    recInst = { start() {}, stop() {} };
+    return recInst;
   }
   globalThis.window.SpeechRecognition = FakeSR;
   const { dictate } = await import('../../src/office/ui/task-sheet.js?test=dictate');
