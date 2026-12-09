@@ -23,7 +23,7 @@ export function createUndo({ dir, now = Date.now, maxBytes = 5e6, keep = 3 }) {
   /** You wrote to the conversation: a new turn. Older turns' copies past `keep` go. */
   function prompt(sid, text = '') {
     if (!SID.test(String(sid))) return;
-    const list = turns.get(sid) || [], t = { id: `${now().toString(36)}${list.length}`, prompt: String(text).slice(0, 200), at: now(), end: 0, files: [], undone: 0 };
+    const list = turns.get(sid) || [], t = { id: `${now().toString(36)}${list.length}`, prompt: String(text).slice(0, 200), at: now(), end: 0, seq: 0, files: [], undone: 0 };
     list.push(t);
     for (const old of list.splice(0, Math.max(0, list.length - keep))) fsp.rm(turnDir(sid, old), { recursive: true, force: true }).catch(() => {});
     turns.set(sid, list);
@@ -36,7 +36,7 @@ export function createUndo({ dir, now = Date.now, maxBytes = 5e6, keep = 3 }) {
     const x = { file, existed: !!st, kept: null, big: false, confirmed: false };
     if (st && st.size > maxBytes) x.big = true;
     else if (st) {
-      try { fs.mkdirSync(turnDir(sid, t), { recursive: true }); x.kept = path.join(turnDir(sid, t), String(t.files.length + 1)); fs.copyFileSync(file, x.kept); } catch { x.kept = null; x.big = true; }
+      try { fs.mkdirSync(turnDir(sid, t), { recursive: true }); x.kept = path.join(turnDir(sid, t), String(++t.seq)); fs.copyFileSync(file, x.kept); } catch { x.kept = null; x.big = true; }
     }
     t.files.push(x);
   }

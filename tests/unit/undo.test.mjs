@@ -85,3 +85,25 @@ test('confirmed writes stay tracked even if a subsequent attempt fails', async (
   assert.equal(r.done.length, 1);
   assert.equal(fs.readFileSync(f('ok.txt'), 'utf8'), 'before');
 });
+
+test('rejecting an earlier snapshot never reuses or overwrites another file backup', async (t) => {
+  const { u, f, tick } = setup(t);
+  fs.writeFileSync(f('a.txt'), 'orig-a');
+  fs.writeFileSync(f('b.txt'), 'orig-b');
+  fs.writeFileSync(f('c.txt'), 'orig-c');
+  u.prompt('sess-seq', 'parallel edits');
+  u.before('sess-seq', f('a.txt'));
+  u.before('sess-seq', f('b.txt'));
+  u.reject('sess-seq', f('a.txt'));
+  u.before('sess-seq', f('c.txt'));
+  fs.writeFileSync(f('b.txt'), 'mod-b');
+  fs.writeFileSync(f('c.txt'), 'mod-c');
+  const end = tick(1000) / 1000;
+  fs.utimesSync(f('b.txt'), end - 1, end - 1);
+  fs.utimesSync(f('c.txt'), end - 1, end - 1);
+  u.stop('sess-seq');
+  const r = await u.apply('sess-seq');
+  assert.equal(r.done.length, 2);
+  assert.equal(fs.readFileSync(f('b.txt'), 'utf8'), 'orig-b');
+  assert.equal(fs.readFileSync(f('c.txt'), 'utf8'), 'orig-c');
+});
