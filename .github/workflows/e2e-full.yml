@@ -10,6 +10,9 @@ on:
     - cron: '0 19 * * *'   # 02:00 in Vietnam
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: e2e-full-${{ github.ref }}
   cancel-in-progress: true
@@ -24,8 +27,8 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -37,13 +40,13 @@ jobs:
       # one test at a time: a software-rendered office keeps every core of the runner busy. Split by test, not by file
       # (--fully-parallel): office.spec.ts alone holds 49 of them, and by file some runners got none at all
       - run: npx playwright test --shard=${{ matrix.shard }}/12 --fully-parallel --workers=1 --reporter=list,blob
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: blob-${{ matrix.shard }}
           path: blob-report/
           retention-days: 3
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:
           name: failed-${{ matrix.shard }}
@@ -56,8 +59,8 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -81,7 +84,7 @@ jobs:
               "Test time in all: " + Math.round(total / 60000) + " min", "", "| s | status | test |", "|---:|---|---|",
               ...rows.sort((a, b) => b[0] - a[0]).slice(0, 15).map((x) => "| " + Math.round(x[0] / 1000) + " | " + x[1] + " | " + x[2].replace(/\|/g, "\\|") + " |")];
             require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join("\n") + "\n");'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: playwright-report
           path: playwright-report/
