@@ -102,7 +102,10 @@ export function setHome(on) {
     renderHome(); timer = setInterval(() => { if (document.visibilityState === 'visible') renderHome(); }, 5000);
   } else {
     clearInterval(timer);
-    if (stack && needs.contains(stack)) $('lite').after(stack);   // (back where lite.js keeps it in 3D)
+    if (stack && needs.contains(stack)) {
+      const host = document.body.classList.contains('is-lite') && document.querySelector('#lite .v2-perms');
+      if (host) host.append(stack); else $('lite').after(stack);
+    }
   }
 }
 export function setupHome() {
