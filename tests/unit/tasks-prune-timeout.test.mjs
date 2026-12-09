@@ -120,6 +120,40 @@ test('work.stepOf formats PowerShell commands with shell prefix like Bash', () =
   }
 });
 
+test('runPrint places all CLI flags before -- separator so dash-prefixed prompts stay positional', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-print-args-'));
+  const dumpArgs = path.join(dir, 'dump-args.mjs');
+  const outArgs = path.join(dir, 'args.json');
+  fs.writeFileSync(dumpArgs, `import fs from 'node:fs';
+    fs.writeFileSync(${JSON.stringify(outArgs)}, JSON.stringify(process.argv.slice(2)));
+    console.log(JSON.stringify({ type: 'result', result: 'ok' }));
+  `);
+  try {
+    let finish;
+    const done = new Promise((r) => { finish = r; });
+    const tasks = createTasks({
+      dataDir: dir,
+      claude: () => ({ file: process.execPath, args: [dumpArgs] }),
+      env: () => process.env,
+      onDone: finish,
+    });
+    const prompt = '--permission-mode=bypassPermissions - bullet prompt';
+    assert.equal(tasks.start({ dir, text: prompt, model: 'sonnet', system: 'be brief' }).ok, true);
+    const t = await done;
+    assert.equal(t.result, 'ok');
+    const argv = JSON.parse(fs.readFileSync(outArgs, 'utf8'));
+    const sep = argv.indexOf('--');
+    assert.ok(sep > 0, 'args must include -- separator before prompt');
+    assert.equal(argv[sep + 1], prompt);
+    assert.equal(argv.length, sep + 2, 'prompt must be the only argument after --');
+    assert.ok(argv.indexOf('--output-format') < sep);
+    assert.ok(argv.indexOf('--model') < sep);
+    assert.ok(argv.indexOf('--append-system-prompt') < sep);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+});
+
 test('server /api/panel uses tightest non-expired Antigravity quota bucket and blocks panel allow on >400-char risky command', { timeout: 25_000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-panel-ag-'));
   const port = await freePort();

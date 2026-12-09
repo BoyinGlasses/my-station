@@ -79,7 +79,7 @@ export function createTasks({ dataDir, claude, codex = () => null, opencode = ()
     const imgArgs = files?.length ? ['--add-dir', imgDir] : [];
     const set = agent === 'claude' ? printSettings?.(t) : null;
     // (from.fork false: carry on that very conversation, one this office started for you, instead of a branch of it)
-    const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', ...modelArgs, ...imgArgs, ...(from?.sid ? ['--resume', from.sid, ...(from.fork === false ? [] : ['--fork-session'])] : []), ...(system ? ['--append-system-prompt', system] : []), ...(set ? ['--settings', set] : [])];
+    const args = ['-p', '--output-format', 'stream-json', '--verbose', ...modelArgs, ...imgArgs, ...(from?.sid ? ['--resume', from.sid, ...(from.fork === false ? [] : ['--fork-session'])] : []), ...(system ? ['--append-system-prompt', system] : []), ...(set ? ['--settings', set] : []), '--', prompt];
     let proc;
     try { proc = spawn(t.bin.file, [...(t.bin.args || []), ...args], { cwd: t.dir, env: t.env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true }); }
     catch { return false; }
