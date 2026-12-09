@@ -12,7 +12,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = path.join(ROOT, 'src', 'office'), DOC = path.join(ROOT, 'docs', 'ARCHITECTURE.md');
 const HEAD = '### Module map';
 
-const files = fs.readdirSync(SRC, { recursive: true }).filter((f) => f.endsWith('.js') && f !== 'main.js').sort();
+const files = fs.readdirSync(SRC, { recursive: true })
+  .map((f) => String(f).replace(/\\/g, '/'))
+  .filter((f) => f.endsWith('.js') && f !== 'main.js')
+  .sort();
 const what = (text) => {
   const lines = [];
   for (const l of text.replace(/\r\n/g, '\n').split('\n')) { if (!l.startsWith('//')) break; lines.push(l.replace(/^\/\/\s?/, '')); }
