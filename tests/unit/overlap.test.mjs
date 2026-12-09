@@ -50,3 +50,16 @@ test('a word for a session, given once with its next call; a port clash said onc
   t += WINDOW + 1;
   assert.equal(o.portOnce('a', 3000), true);
 });
+
+test('prunes expired notes and normalizes file keys case-insensitively on win32', () => {
+  let t = 10_000;
+  const o = createOverlap({ now: () => t });
+  o.note('stale', 'remember this');
+  t += WINDOW + 1;
+  assert.equal(o.take('stale'), '');
+  if (process.platform === 'win32') {
+    o.edited('a', 'D:\\Repo\\Src\\File.ts');
+    assert.deepEqual(o.before('b', 'd:/repo/src/file.ts'), { other: 'a', at: t });
+    assert.equal(o.before('b', 'D:\\REPO\\SRC\\FILE.TS'), null);
+  }
+});

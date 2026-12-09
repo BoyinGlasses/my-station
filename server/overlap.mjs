@@ -23,30 +23,41 @@ export function portInUse(text) {
 export function createOverlap({ now = Date.now, window = WINDOW } = {}) {
   const edits = new Map();   // file -> { sid, at }: the latest edit of each file
   const told = new Map();    // 'sid|file|other' or 'port|sid|port' -> when: each thing said once per window
-  const notes = new Map();   // sid -> [text]: said to its Claude at its next tool call
+  const notes = new Map();   // sid -> { list: [text], at }: said to its Claude at its next tool call
+  const keyOf = (file) => (process.platform === 'win32' ? path.normalize(String(file)).toLowerCase() : String(file));
   const prune = () => {
     const t = now();
     for (const [k, v] of edits) if (t - v.at > window) edits.delete(k);
     for (const [k, at] of told) if (t - at > window) told.delete(k);
+    for (const [k, v] of notes) if (t - v.at > window) notes.delete(k);
     while (edits.size > 2000) edits.delete(edits.keys().next().value);
+    while (notes.size > 500) notes.delete(notes.keys().next().value);
   };
   return {
     /** A session edited a file. */
-    edited(sid, file) { if (!sid || !file) return; edits.delete(file); edits.set(file, { sid, at: now() }); prune(); },
+    edited(sid, file) { if (!sid || !file) return; const f = keyOf(file); edits.delete(f); edits.set(f, { sid, at: now() }); prune(); },
     /** Before a session edits a file: { other, at } when another session edited it within the window, and this session
      *  hasn't been told about that one yet; else null. */
     before(sid, file) {
       if (!sid || !file) return null;
       prune();
-      const e = edits.get(file); if (!e || e.sid === sid) return null;
-      const k = `${sid}|${file}|${e.sid}`; if (told.has(k)) return null;
+      const f = keyOf(file);
+      const e = edits.get(f); if (!e || e.sid === sid) return null;
+      const k = `${sid}|${f}|${e.sid}`; if (told.has(k)) return null;
       told.set(k, now());
       return { other: e.sid, at: e.at };
     },
     /** A port clash for a session: true the first time in the window (then it is said). */
     portOnce(sid, port) { prune(); const k = `port|${sid}|${port}`; if (told.has(k)) return false; told.set(k, now()); return true; },
     /** A word for a session's Claude, given with its next tool call. */
-    note(sid, text) { if (!sid || !text) return; const l = notes.get(sid) || []; if (!l.includes(text)) l.push(text); notes.set(sid, l.slice(-3)); },
-    take(sid) { const l = notes.get(sid); notes.delete(sid); return l ? l.join('\n\n') : ''; },
+    note(sid, text) {
+      if (!sid || !text) return;
+      const l = notes.get(sid)?.list || [];
+      if (!l.includes(text)) l.push(text);
+      notes.delete(sid);
+      notes.set(sid, { list: l.slice(-3), at: now() });
+      prune();
+    },
+    take(sid) { prune(); const cur = notes.get(sid); notes.delete(sid); return cur ? cur.list.join('\n\n') : ''; },
   };
 }
