@@ -385,3 +385,60 @@ test('tunnel kills starting cloudflared on stopTunnel and resets download state 
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 });
+
+test('POST /api/todos is allowed over Cloudflare tunnel while Mac-only endpoints stay blocked', { timeout: 20_000 }, async () => {
+  const tPort = await freePort();
+  const fakeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-cf-todo-'));
+  const fakeCf = path.join(fakeDir, 'fake-cf.mjs');
+  fs.writeFileSync(fakeCf, 'console.log("https://todo-audit.trycloudflare.com"); setTimeout(() => {}, 30000);');
+  const s = await startServer({ extraEnv: { STATION_TUNNEL_CMD: fakeCf, STATION_TUNNEL_PORT: String(tPort) } });
+  try {
+    const pin = fs.readFileSync(path.join(s.dir, 'pin'), 'utf8').trim();
+    const startRes = await (await fetch(`${s.base}/api/tunnel`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: true }),
+    })).json();
+    assert.equal(startRes.ok, true);
+    let ready = false;
+    for (let i = 0; i < 80 && !ready; i++) {
+      const st = await (await fetch(`${s.base}/api/tunnel`)).json();
+      ready = st.state === 'on';
+      if (!ready) await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.ok(ready, 'tunnel came up');
+
+    const tReq = (reqPath, { method = 'POST', headers = {}, body } = {}) => new Promise((resolve, reject) => {
+      const req = http.request({
+        host: '127.0.0.1', port: tPort, path: reqPath, method,
+        headers: { Host: 'todo-audit.trycloudflare.com', Origin: 'https://todo-audit.trycloudflare.com', ...headers },
+      }, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
+      });
+      req.on('error', reject);
+      req.end(body);
+    });
+
+    const login = await tReq('/pin', { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: `pin=${pin}` });
+    assert.equal(login.status, 303);
+    const cookie = login.headers['set-cookie']?.[0]?.split(';')[0];
+    assert.ok(cookie);
+
+    const todoRes = await tReq('/api/todos', {
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'add', text: 'Buy coffee' }),
+    });
+    assert.equal(todoRes.status, 200);
+    assert.equal(JSON.parse(todoRes.body).todos.some((x) => x.text === 'Buy coffee'), true);
+
+    const blocked = await tReq('/api/lan', {
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ on: true }),
+    });
+    assert.equal(blocked.status, 403);
+  } finally {
+    await fetch(`${s.base}/api/tunnel`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: false }) }).catch(() => {});
+    await s.stop();
+    fs.rmSync(fakeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+});
