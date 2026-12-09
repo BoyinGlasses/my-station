@@ -103,7 +103,7 @@ test('replay.range skips malformed JSON lines lacking m object without truncatin
 test('work.steerTo resolves stranded worktree dir and caps threads map at 300 in memory', async (t) => {
   const { createWork } = await import('../../server/work.mjs');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'station-work-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   const strandedDir = path.join(root, 'wt-stranded');
   fs.mkdirSync(strandedDir, { recursive: true });
   // Pre-seed 300 completed threads so the next started thread tests >300 eviction
@@ -130,7 +130,7 @@ test('work.steerTo resolves stranded worktree dir and caps threads map at 300 in
 
   const [code, started] = await work.giveWork({ dir: strandedDir, text: 'hello stranded' }, 'test');
   assert.equal(code, 200);
-  t.after(() => work.tasks.stop(started.task.id));
+  t.after(() => { work.steerLater.clear(); work.tasks.stop(started.task.id); });
   assert.equal(work.threads.size, 300, 'threads map evicted past 300 in memory');
   assert.ok(!work.threads.has('dir:old-0'));
 
@@ -138,5 +138,35 @@ test('work.steerTo resolves stranded worktree dir and caps threads map at 300 in
   const [steerCode, steerOut] = await work.steerTo({ dir: strandedDir, text: 'follow up' }, 'test');
   assert.equal(steerCode, 200);
   assert.equal(steerOut.ok, true);
+  work.steerLater.clear();
   work.tasks.stop(started.task.id);
+  const end = Date.now() + 2000;
+  while (work.tasks.list().length && Date.now() < end) await new Promise((r) => setTimeout(r, 30));
+});
+
+test('transcripts.readLog tolerates null content blocks and imageId schedules unref atomic save', async (t) => {
+  const { createTranscripts } = await import('../../server/transcripts.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'station-trlog-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const trFile = path.join(root, 'sess.jsonl');
+  fs.writeFileSync(trFile, [
+    JSON.stringify({ type: 'user', timestamp: '2026-10-30T10:00:00Z', message: { content: [null, { type: 'text', text: 'hello' }, { type: 'image' }] } }),
+    JSON.stringify({ type: 'assistant', timestamp: '2026-10-30T10:00:05Z', message: { content: [null, { type: 'text', text: 'world' }] } }),
+  ].join('\n') + '\n');
+
+  const trs = createTranscripts({
+    dataDir: root, claudeDir: root, home: root, tr: (k) => k,
+    toVi: async (s) => s, viCached: () => null, pub: (s) => s, broadcast: () => {},
+    bySid: () => null, getThreads: () => new Map(), getAgentHistory: () => ({ read: () => [] }),
+  });
+  const log = await trs.readLog({ transcript: trFile });
+  assert.deepEqual(log.map((x) => [x.role, x.text]), [['user', 'hello'], ['claude', 'world']]);
+  assert.equal(log[0].imgs, 1);
+
+  const imgId = trs.imageId(path.join(root, 'shot.png'));
+  assert.ok(imgId);
+  await new Promise((r) => setTimeout(r, 2200));
+  const saved = JSON.parse(fs.readFileSync(path.join(root, 'images.json'), 'utf8'));
+  assert.equal(saved[imgId], path.resolve(path.join(root, 'shot.png')));
+  assert.equal(fs.readdirSync(root).filter((n) => n.endsWith('.tmp')).length, 0);
 });

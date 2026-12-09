@@ -63,7 +63,17 @@ export function createTranscripts({
 
   const IMG_FILE = path.join(dataDir, 'images.json');
   const images = (() => { try { return new Map(Object.entries(JSON.parse(fs.readFileSync(IMG_FILE, 'utf8')))); } catch { return new Map(); } })();
-  let imgSave = null;
+  let imgSave = null, imgSeq = 0;
+  async function flushImages() {
+    const tmp = `${IMG_FILE}.${process.pid}.${++imgSeq}.tmp`;
+    try {
+      await fsp.mkdir(dataDir, { recursive: true });
+      await fsp.writeFile(tmp, JSON.stringify(Object.fromEntries(images)));
+      await fsp.rename(tmp, IMG_FILE);
+    } catch {
+      await fsp.rm(tmp, { force: true }).catch(() => {});
+    }
+  }
   function imageId(file) {
     if (!file || typeof file !== 'string' || !IMG_EXT[path.extname(file).slice(1).toLowerCase()]) return null;
     const abs = path.resolve(file), id = crypto.createHash('sha1').update(abs).digest('hex').slice(0, 16);
@@ -71,7 +81,8 @@ export function createTranscripts({
     images.set(id, abs);
     while (images.size > 400) images.delete(images.keys().next().value);
     clearTimeout(imgSave);
-    imgSave = setTimeout(() => fsp.mkdir(dataDir, { recursive: true }).then(() => fsp.writeFile(IMG_FILE, JSON.stringify(Object.fromEntries(images)))).catch(() => {}), 2000);
+    imgSave = setTimeout(() => { flushImages(); }, 2000);
+    imgSave.unref?.();
     return id;
   }
 
@@ -292,8 +303,8 @@ export function createTranscripts({
         const ts = j.timestamp ? Date.parse(j.timestamp) : 0;
         const c = j.message?.content;
         if (j.type === 'user') {
-          const texts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.filter((b) => b.type === 'text').map((b) => b.text) : [];
-          const imgs = Array.isArray(c) ? c.filter((b) => b.type === 'image').length : 0;
+          const texts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.filter((b) => b?.type === 'text').map((b) => b.text) : [];
+          const imgs = Array.isArray(c) ? c.filter((b) => b?.type === 'image').length : 0;
           const raw = texts.join('\n'), t = unwrapPaste(raw.replace(STRIP_TAGS, '')).trim();
           if (!t && !imgs) { if (/<agent-message/.test(raw)) items.push({ role: 'note', text: tr('server.note.subReport'), ts }); continue; }
           if (j.isCompactSummary || /^This session is being continued from a previous conversation/.test(t)) { items.push({ role: 'summary', text: clip(redact(t), 12000), ts }); continue; }
@@ -301,8 +312,8 @@ export function createTranscripts({
           items.push({ role: 'user', text: clip(redact(t), 8000), imgs, ts });
         } else if (j.type === 'assistant' && Array.isArray(c)) {
           for (const b of c) {
-            if (b.type === 'text' && b.text?.trim()) items.push({ role: 'claude', text: clip(redact(b.text.trim()), 12000), ts });
-            else if (b.type === 'tool_use') {
+            if (b?.type === 'text' && b.text?.trim()) items.push({ role: 'claude', text: clip(redact(b.text.trim()), 12000), ts });
+            else if (b?.type === 'tool_use') {
               const k = classify(b.name, b.input);
               items.push({ role: 'tool', type: k.type, label: (k.tr && viCached(k.label)) || k.label, desc: k.desc ? viCached(k.desc) || k.desc : '', ts });
             }
