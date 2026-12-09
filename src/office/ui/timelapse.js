@@ -57,7 +57,7 @@ export function makeClip() {
   const stream = out.captureStream(FPS);
   if (snd) stream.addTrack(snd.track);
   let mr, type, sound;
-  try { ({ mr, type, sound } = recorder(stream, snd)); } catch { snd?.stop(); toast(tr('ui.clip.unsupported')); return; }
+  try { ({ mr, type, sound } = recorder(stream, snd)); } catch { stream.getTracks().forEach((x) => x.stop()); snd?.stop(); toast(tr('ui.clip.unsupported')); return; }
   // what to put back afterwards
   const kept = { mode: state.nightManual ? (night ? 'night' : 'day') : 'auto', zoom: camera.zoom, pos: camera.position.clone(), target: controls.target.clone(), speed: state.speed || 1, pr: renderer.getPixelRatio() };
   // the window: a dark cover with the clip as it is made
@@ -71,6 +71,7 @@ export function makeClip() {
     stream.getTracks().forEach((x) => x.stop()); if (sound) snd.stop();
     if (rec?.cancel) { finish(); toast(tr('ui.clip.canceled')); return; }
     const mime = mr.mimeType || type || 'video/webm', ext = mime.includes('mp4') ? 'mp4' : 'webm', blob = new Blob(chunks, { type: mime });
+    chunks.length = 0;
     const a = el('a'); a.href = URL.createObjectURL(blob);
     a.download = `my-station-clip-${new Date().toLocaleString('sv-SE').replace(/[: ]/g, '-').slice(0, 16)}${tall ? '-9x16' : ''}.${ext}`;
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
@@ -83,7 +84,7 @@ export function makeClip() {
     camera.zoom = kept.zoom; camera.position.copy(kept.pos); controls.target.copy(kept.target); camera.updateProjectionMatrix(); controls.update();
     setTimeMode(kept.mode); syncTimeBtns();
   }
-  stop.addEventListener('click', () => { if (rec) { rec.cancel = true; mr.stop(); } });
+  stop.addEventListener('click', () => { if (rec) { rec.cancel = true; if (mr.state === 'recording') mr.stop(); } });
   // the picture at its full size, whatever the window's shape: as wide as the floor, and for the vertical one that much
   // taller (a little closer across, the floor fills more of a phone)
   state.clip = true; state.speed = 4;
@@ -97,8 +98,18 @@ export function makeClip() {
   // bottom 22%): the clock and the mark go just under the top band, the words stay in the middle
   const top = tall ? Math.round(H * 0.14) : 0;
   rec = { t0: performance.now(), out, W, H, top, tall, g: out.getContext('2d'), view, vg: view.getContext('2d'), bar, label, mr, sph, z0: camera.zoom, dusk: false, line: dayLine(), people: workers.size, day: new Date().toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' }) };
-  mr.start(1000);
-  if (sound) snd.start();
+  try {
+    mr.start(1000);
+    if (sound) snd.start();
+  } catch {
+    mr.onstop = null;
+    try { if (mr.state !== 'inactive') mr.stop(); } catch { /* inactive */ }
+    stream.getTracks().forEach((x) => x.stop());
+    if (sound) snd.stop();
+    finish();
+    toast(tr('ui.clip.unsupported'));
+    return;
+  }
 }
 
 const _o = new THREE.Vector3();
