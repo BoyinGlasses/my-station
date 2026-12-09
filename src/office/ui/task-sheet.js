@@ -19,17 +19,17 @@ let sheet = null;
 const SR = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
 export const canDictate = () => !!SR && window.isSecureContext;
 /** 🎤 on a button: speak, and the words go into the field as they come; again to stop. -> stop() */
-export function dictate(btn, field, onChange) {
+export function dictate(btn, field, onChange, onEnd) {
   if (!canDictate()) { toast(tr('chat.task.noMic'), 6000); return null; }
   const rec = new SR(), start = field.value, sep = start && !/\s$/.test(start) ? ' ' : '';
   rec.lang = ['vi-VN', 'th-TH'].includes(locale()) ? locale() : 'en-US'; rec.interimResults = true; rec.continuous = true;
-  let done = '';
+  let done = '', ended = false;
   rec.onresult = (e) => {
     let live = '';
     for (let i = e.resultIndex; i < e.results.length; i++) { if (e.results[i].isFinal) done += e.results[i][0].transcript; else live += e.results[i][0].transcript; }
     field.value = `${start}${sep}${done}${live}`.slice(0, 4000); onChange?.();
   };
-  const end = () => { btn.classList.remove('is-rec'); btn.setAttribute('aria-pressed', 'false'); };
+  const end = () => { if (ended) return; ended = true; btn.classList.remove('is-rec'); btn.setAttribute('aria-pressed', 'false'); onEnd?.(); };
   rec.onend = end; rec.onerror = (e) => { end(); if (e.error === 'not-allowed') toast(tr('chat.task.micBlocked'), 6000); };
   try { rec.start(); } catch { end(); return null; }
   btn.classList.add('is-rec'); btn.setAttribute('aria-pressed', 'true');
@@ -85,7 +85,7 @@ export async function openTaskSheet(host, { to = null, text = '' } = {}) {
   const file = el('input'); file.type = 'file'; file.accept = 'image/*'; file.multiple = true; file.hidden = true;
   file.addEventListener('change', async () => { for (const f of [...file.files].slice(0, 4 - photos.length)) { try { photos.push(await shrink(f)); } catch { /* not an image it can read */ } } file.value = ''; drawThumbs(); sync(); });
   const mic = el('button', 'zc-task-tool'); mic.type = 'button'; mic.title = tr('chat.task.mic'); mic.append(icon('mic'), el('span', null, tr('chat.task.mic')));
-  mic.addEventListener('click', () => { if (stopMic) { stopMic(); stopMic = null; } else stopMic = dictate(mic, field, sync); });
+  mic.addEventListener('click', () => { if (stopMic) { stopMic(); stopMic = null; } else stopMic = dictate(mic, field, sync, () => { stopMic = null; }); });
   const cam = el('button', 'zc-task-tool'); cam.type = 'button'; cam.title = tr('chat.task.photo'); cam.append(icon('image'), el('span', null, tr('chat.task.photo')));
   cam.addEventListener('click', () => file.click());
   const tools = el('div', 'zc-task-tools'); tools.append(mic, cam, file);

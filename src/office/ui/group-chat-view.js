@@ -859,7 +859,7 @@ function build() {
   input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } if (e.key === 'Escape') { if (steerTo) setSteer(null); else if (replyTo) setReply(null); else toggle(false); } });
   // the phone's 🎤: speak into the input (the browser's speech recognition, in the office's language)
   let stopMic = null;
-  const micBtn = ib('mic', tr('chat.task.mic'), () => { if (stopMic) { stopMic(); stopMic = null; } else stopMic = dictate(micBtn, input, () => { syncBar(); input.dispatchEvent(new Event('input')); }); }, 'zc-mo zc-when-empty zc-mic');
+  const micBtn = ib('mic', tr('chat.task.mic'), () => { if (stopMic) { stopMic(); stopMic = null; } else stopMic = dictate(micBtn, input, () => { syncBar(); input.dispatchEvent(new Event('input')); }, () => { stopMic = null; }); }, 'zc-mo zc-when-empty zc-mic');
   const like = el('button', 'zc-like-send zc-pc zc-when-empty', '👍'); like.type = 'button'; like.title = tr('chat.like'); like.addEventListener('click', () => { chatSend('👍', { replyTo: replyTo?.id }); setReply(null); });
   const sendBtn = el('button', 'zc-send'); sendBtn.type = 'submit'; sendBtn.title = tr('chat.send'); sendBtn.append(icon('send'), el('span', 'zc-send-t', tr('chat.sendPc')));
   bar.append(ib('smile', tr('chat.sticker'), () => openStickers('sticker'), 'zc-mo'), input,

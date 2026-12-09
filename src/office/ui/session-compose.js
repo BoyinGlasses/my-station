@@ -44,7 +44,7 @@ export function setupCompose(host, refreshLog) {
   input.addEventListener('input', () => { grow(); sync(); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && (e.metaKey || e.ctrlKey || (!e.shiftKey && !phone()))) { e.preventDefault(); submit(); } });
   micBtn = el('button', 'ds-cmp-ib'); micBtn.type = 'button'; micBtn.title = tr('chat.task.mic'); micBtn.setAttribute('aria-label', tr('chat.task.mic')); micBtn.setAttribute('aria-pressed', 'false'); micBtn.append(icon('mic'));
-  micBtn.addEventListener('click', () => { if (stopMic) { stopMic(); stopMic = null; return; } stopMic = dictate(micBtn, input, () => { grow(); sync(); }); });
+  micBtn.addEventListener('click', () => { if (stopMic) { stopMic(); stopMic = null; return; } stopMic = dictate(micBtn, input, () => { grow(); sync(); }, () => { stopMic = null; }); });
   sendBtn = el('button', 'ds-cmp-send'); sendBtn.type = 'submit'; sendBtn.title = tr('drawer.compose.send'); sendBtn.setAttribute('aria-label', tr('drawer.compose.send')); sendBtn.append(icon('send'));
   row.append(picBtn, fileEl, input, micBtn, sendBtn);
   root.append(noteEl, sentEl, photoEl, row);
