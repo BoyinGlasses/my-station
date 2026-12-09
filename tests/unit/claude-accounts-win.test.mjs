@@ -132,3 +132,60 @@ test('concurrent setLimits and fetchOtherUsage write valid JSON atomically witho
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('Windows path normalization, switchAlias, moveSession PowerShell cmd, and unpark guards', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-claude-winpath-'));
+  try {
+    const mainDir = path.join(dir, '.claude');
+    const secDir = path.join(dir, '.claude-work');
+    fs.mkdirSync(path.join(mainDir, 'projects'), { recursive: true });
+    fs.mkdirSync(secDir, { recursive: true });
+    fs.writeFileSync(path.join(secDir, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'w@example.com' } }));
+
+    const prefStore = new Map();
+    const acct = createClaudeAccounts({
+      root: dir, dataDir: path.join(dir, 'data'), port: 4310, home: dir, claudeDir: mainDir,
+      prefs: { get: (k) => prefStore.get(k), set: (k, v) => (v === undefined ? prefStore.delete(k) : prefStore.set(k, v)) },
+      osAdapter: { claudeLogin: async () => null },
+      findClaude: () => ({ file: 'claude', onPath: true }),
+      sysSnapshot: async () => null, sysAction: async () => null,
+      sessions: new Map(), pending: new Map(),
+      chat: { system: () => {} }, pub: (s) => s, broadcast: () => {},
+      watching: () => false, actionLog: path.join(dir, 'actions.log'), tr: (k) => k,
+    });
+    acct.scanAccounts();
+
+    // acctOf matches different drive/directory casing and forward slashes on win32
+    const trPath = `${secDir}/projects/demo/abc.jsonl`;
+    const altCase = process.platform === 'win32' ? trPath.toUpperCase() : trPath;
+    assert.equal(acct.acctOf({ transcript: altCase }), 'work');
+
+    // setSwitch leaves switchAlias empty on win32
+    const sw = acct.setSwitch({ auto: true });
+    if (process.platform === 'win32') assert.equal(sw.alias, '');
+
+    // moveSession emits PowerShell syntax on win32
+    const sid = '11111111-2222-3333-4444-555555555555';
+    const moved = await acct.moveSession({
+      id: 's1', pid: 123, sid, status: 'rest', busy: false, entry: 'terminal',
+      cwd: path.join(dir, "proj's"), transcript: path.join(mainDir, 'projects', 'x', `${sid}.jsonl`),
+    }, 'work');
+    assert.equal(moved.ok, true);
+    assert.equal(moved.terminal, true);
+    if (process.platform === 'win32') {
+      assert.ok(moved.cmd.includes('Set-Location -LiteralPath'));
+      assert.ok(moved.cmd.includes('$env:CLAUDE_CONFIG_DIR='));
+      assert.ok(moved.cmd.includes("proj''s"));
+    }
+
+    // unpark guards empty cwd and falls back to claudeDir when parked target slug is gone
+    const sNoCwd = { sid, cwd: '', parked: { to: 'deleted-slug', at: Date.now() }, transcript: 'keep' };
+    acct.unpark(sNoCwd);
+    assert.equal(sNoCwd.parked, undefined);
+    assert.equal(sNoCwd.transcript, 'keep');
+
+    const sFallback = { sid, cwd: path.join(dir, 'app'), parked: { to: 'deleted-slug', at: Date.now() } };
+    acct.unpark(sFallback);
+    assert.ok(sFallback.transcript.startsWith(path.join(mainDir, 'projects')));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

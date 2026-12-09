@@ -18,6 +18,8 @@ const RENEW_EVERY = 6 * 3600e3;
 const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+const psq = (s) => `'${String(s ?? '').replace(/'/g, "''")}'`;
+const normPath = (p) => { if (!p) return ''; const n = path.resolve(String(p)); return process.platform === 'win32' ? n.toLowerCase() : n; };
 export const slugOf = (name) => String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 20).replace(/-+$/, '');
 
 async function fetchOauthUsage(accessToken) {
@@ -142,7 +144,7 @@ export function createClaudeAccounts({
     return until;
   }
   const dirOfSlug = (slug) => otherDirs.find((d) => accName(d) === slug) || '';
-  const nowSlug = () => { const d = nowDir && otherDirs.find((x) => path.resolve(x) === path.resolve(nowDir)); return d ? accName(d) : ''; };
+  const nowSlug = () => { const d = nowDir && otherDirs.find((x) => normPath(x) === normPath(nowDir)); return d ? accName(d) : ''; };
   function orderOf() {
     const all = ['', ...otherDirs.map(accName)], pick = prefs.get('accountPick');
     const saved = (prefs.get('accountOrder') || (pick ? [pick] : [])).filter((s) => all.includes(s));
@@ -283,7 +285,14 @@ export function createClaudeAccounts({
     }
   }
 
-  const acctOf = (s) => { if (s.agent && s.agent !== 'claude') return null; if (s.parked) return s.parked.to; const t = s.transcript || ''; const d = otherDirs.find((x) => t.startsWith(x + path.sep)); return d ? accName(d) : ''; };
+  const acctOf = (s) => {
+    if (s.agent && s.agent !== 'claude') return null;
+    if (s.parked) return s.parked.to;
+    const t = normPath(s.transcript);
+    if (!t) return '';
+    const d = otherDirs.find((x) => { const nx = normPath(x); return nx && t.startsWith(nx.endsWith(path.sep) ? nx : nx + path.sep); });
+    return d ? accName(d) : '';
+  };
 
   function accountCmd(slug) {
     const bin = findClaude(), cli = !bin || bin.onPath ? 'claude' : `"${bin.file}"`;
@@ -503,7 +512,7 @@ export function createClaudeAccounts({
     const on = switching() || pinned().length > 0;
     editorsNow = setEditorWrapper(on);
     const bin = on && findClaude();
-    switchAlias = bin ? `alias claude='${SWITCH_FILE} "${bin.file}"'` : '';
+    switchAlias = process.platform !== 'win32' && bin ? `alias claude='${SWITCH_FILE} "${bin.file}"'` : '';
     if (on && prefs.get('autoSwitch')) for (const d of otherDirs) shareWithMain(d);
     repick(pick !== undefined || order !== undefined ? 'pick' : 'auto');
     broadcast({ k: 'limits', limits: limitsOut(), note: noteText() });
@@ -525,7 +534,10 @@ export function createClaudeAccounts({
     if (to) shareWithMain(dirOfSlug(to));
     if (!sharesHistory(from) || !sharesHistory(to)) return { ok: false, message: tr('server.move.noShare') };
     if (s.entry !== 'claude-vscode') {
-      const cmd = `cd ${shq(s.cwd)} && ${to ? `CLAUDE_CONFIG_DIR=${shq(dirOfSlug(to))} ` : ''}claude --resume ${s.sid}`;
+      const dir = to ? dirOfSlug(to) : '';
+      const cmd = process.platform === 'win32'
+        ? `${s.cwd ? `Set-Location -LiteralPath ${psq(s.cwd)}; ` : ''}${dir ? `$env:CLAUDE_CONFIG_DIR=${psq(dir)}; ` : ''}claude --resume ${s.sid}`
+        : `${s.cwd ? `cd ${shq(s.cwd)} && ` : ''}${dir ? `CLAUDE_CONFIG_DIR=${shq(dir)} ` : ''}claude --resume ${s.sid}`;
       return { ok: true, terminal: true, cmd, message: tr('server.move.terminal', { to: acctShown(to) }) };
     }
     const eds = setEditorWrapper(true), hostEd = eds.find((e) => e.app === s.origin);
@@ -566,7 +578,7 @@ export function createClaudeAccounts({
 
   function unpark(s) {
     if (!s.parked) return;
-    s.transcript = path.join(homeOf(s.parked.to), 'projects', s.cwd.replace(/[^A-Za-z0-9-]/g, '-'), `${s.sid}.jsonl`);
+    if (s.cwd) s.transcript = path.join(homeOf(s.parked.to) || claudeDir, 'projects', String(s.cwd).replace(/[^A-Za-z0-9-]/g, '-'), `${s.sid}.jsonl`);
     delete s.parked;
     fs.rmSync(path.join(PIN_DIR, s.sid), { force: true });
   }
