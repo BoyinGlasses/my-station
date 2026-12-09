@@ -334,7 +334,7 @@ function groupAvatar(size = 40) {
   return box;
 }
 // a small card by the button for a new message while the window is shut (like a conversation in the app's list)
-let peekTimer = 0;
+let peekTimer = 0, peekHideTimer = 0;
 function peek(m) {
   if (chat.open || m.kind === 'sys' || m.from === 'me' || photoOn()) return;
   let p = $('zc-peek'); if (!p) { p = el('button', 'zc-peek'); p.id = 'zc-peek'; p.type = 'button'; p.addEventListener('click', () => toggle(true)); document.body.append(p); }
@@ -342,8 +342,8 @@ function peek(m) {
   const txt = m.kind === 'loop' ? loopPeek(m) : m.kind === 'ci' ? ciPeek(m) : m.kind === 'deny' ? denyPeek(m) : m.kind === 'text' ? mask(m.text) : m.kind === 'poll' ? `📊 ${m.poll.q}` : m.kind === 'remind' ? `⏰ ${m.remind.title}` : m.kind === 'photo' ? tr('chat.photo') : tr('chat.sticker');
   const box = el('span', 'zc-peek-t'); box.append(el('b', null, tr('chat.group')), el('span', null, `${m.name}: ${txt}`));
   p.replaceChildren(groupAvatar(44), box);
-  p.hidden = false; p.classList.remove('is-out'); clearTimeout(peekTimer);
-  peekTimer = setTimeout(() => { p.classList.add('is-out'); setTimeout(() => { p.hidden = true; }, 300); }, 4200);
+  p.hidden = false; p.classList.remove('is-out'); clearTimeout(peekTimer); clearTimeout(peekHideTimer);
+  peekTimer = setTimeout(() => { p.classList.add('is-out'); peekHideTimer = setTimeout(() => { p.hidden = true; }, 300); }, 4200);
 }
 onChat((what, m) => {
   badge();
@@ -895,7 +895,7 @@ export function toggle(on = !chat.open) {
     if (conv) { conv.load(); clearInterval(conv.timer); conv.timer = setInterval(conv.load, 5000); }
     const line = body.querySelector('.zc-newline');
     if (line) line.scrollIntoView({ block: 'center' }); else body.scrollTop = body.scrollHeight;
-    $('zc-peek')?.setAttribute('hidden', ''); fitKeyboard(); setTimeout(() => input.focus({ preventScroll: true }), 30);
+    clearTimeout(peekTimer); clearTimeout(peekHideTimer); $('zc-peek')?.setAttribute('hidden', ''); fitKeyboard(); setTimeout(() => input.focus({ preventScroll: true }), 30);
     drawNotifyBar();
   }
   badge();
