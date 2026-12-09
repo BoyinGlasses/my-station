@@ -136,7 +136,10 @@ export function setup() {
       setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.firstChild.textContent = tr('perm.allow'); } }, 4000);
       return;
     }
-    for (const x of card.querySelectorAll('button, input')) x.disabled = true;
+    const controls = [...card.querySelectorAll('button, input')];
+    const wasDisabled = controls.map((x) => x.disabled);
+    const label = [...b.childNodes];
+    for (const x of controls) x.disabled = true;
     b.textContent = tr('perm.sending');
     const doneMsg = ['allow', 'always', 'deny', 'answer', 'approve', 'revise', 'skip'].includes(choice) ? tr(`perm.done.${choice}`) : undefined;
     if (DEMO) { toast(tr('perm.demoDone', { done: doneMsg })); perms.delete(id); renderPerms(); return; }
@@ -145,7 +148,13 @@ export function setup() {
       const d = await r.json();
       if (!d.ok) toast(d.message || tr('perm.expired'));
       else toast(doneMsg || tr('perm.sent'));
-    } catch { toast(tr('perm.unreachable')); }
+    } catch {
+      toast(tr('perm.unreachable'));
+      controls.forEach((x, i) => { x.disabled = wasDisabled[i]; });
+      b.replaceChildren(...label);
+      if (card.dataset.risky === '1' && choice === 'allow' && b.dataset.armed !== '1' && b.firstChild) b.firstChild.textContent = tr('perm.allow');
+      return;
+    }
     perms.delete(id); renderPerms();
   });
   document.addEventListener('keydown', (e) => {
