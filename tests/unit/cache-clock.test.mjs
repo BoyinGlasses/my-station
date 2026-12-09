@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { cacheClock, cacheFromResume, cacheFromStatus, cacheGuess, TTL_MS } from '../../src/shared/cache-clock.js';
@@ -47,15 +49,42 @@ test('no word from Claude Code: the last response plus the documented lifetime, 
 
 test('the status line passes on only the clock of the cache, not the rest of it', async () => {
   let got = null;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-status-'));
   const office = http.createServer((req, res) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { got = JSON.parse(b); res.end('{}'); }); });
   await new Promise((r) => office.listen(0, '127.0.0.1', r));
-  const input = { session_id: 's1', model: { display_name: 'Opus' }, context_window: { used_percentage: 40 },
-    prompt_cache: { warm: true, caching_observed: true, ttl: '1h', expires_at: 1738429200, requests: 14, misses: 2, hit_ratio: 0.91, cache_write_tokens: 352000, last_miss_cause: { causes: ['tools_changed'] }, recache_tokens_if_cold: 45000 } };
-  const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../../hooks/status-line.mjs')], { env: { ...process.env, OFFICE_PORT: String(office.address().port) }, stdio: ['pipe', 'pipe', 'ignore'] });
-  let out = ''; child.stdout.on('data', (c) => { out += c; });
-  child.stdin.end(JSON.stringify(input));
-  await new Promise((r) => child.on('close', r));
-  office.close();
-  assert.deepEqual(got.prompt_cache, { warm: true, caching_observed: true, ttl: '1h', expires_at: 1738429200, recache_tokens_if_cold: 45000 });
-  assert.match(out, /Opus/, 'and still prints its line');
+  try {
+    const env = { ...process.env, OFFICE_PORT: String(office.address().port), STATION_DATA_DIR: dir, OFFICE_DATA_DIR: dir };
+    delete env.STATION_PORT;
+    const input = { session_id: 's1', model: { display_name: 'Opus' }, context_window: { used_percentage: 40 },
+      prompt_cache: { warm: true, caching_observed: true, ttl: '1h', expires_at: 1738429200, requests: 14, misses: 2, hit_ratio: 0.91, cache_write_tokens: 352000, last_miss_cause: { causes: ['tools_changed'] }, recache_tokens_if_cold: 45000 } };
+    const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../../hooks/status-line.mjs')], { env, stdio: ['pipe', 'pipe', 'ignore'] });
+    let out = ''; child.stdout.on('data', (c) => { out += c; });
+    child.stdin.end(JSON.stringify(input));
+    await new Promise((r) => child.on('close', r));
+    assert.deepEqual(got.prompt_cache, { warm: true, caching_observed: true, ttl: '1h', expires_at: 1738429200, recache_tokens_if_cold: 45000 });
+    assert.match(out, /Opus/, 'and still prints its line');
+  } finally {
+    office.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the status line honors STATION_DATA_DIR and survives fast-exiting chained command without EPIPE crash', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-status-epipe-'));
+  try {
+    const fastExit = `"${process.execPath}" -e "process.exit(0)"`;
+    fs.writeFileSync(path.join(dir, 'statusline-prev.json'), JSON.stringify({ command: fastExit }));
+    const env = { ...process.env, STATION_PORT: '1', OFFICE_PORT: '1', STATION_DATA_DIR: dir, OFFICE_DATA_DIR: dir };
+    const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../../hooks/status-line.mjs')], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '', err = '';
+    child.stdout.on('data', (c) => { out += c; });
+    child.stderr.on('data', (c) => { err += c; });
+    // Send a payload larger than pipe buffer so writing after child exit triggers EPIPE if unguarded.
+    child.stdin.end(JSON.stringify({ session_id: 's1', model: { display_name: 'Sonnet' }, pad: 'x'.repeat(256 * 1024) }));
+    const code = await new Promise((r) => child.on('close', r));
+    assert.equal(code, 0, `must exit cleanly without EPIPE crash: ${err}`);
+    assert.match(out, /Sonnet/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
