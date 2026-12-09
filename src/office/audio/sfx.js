@@ -2,14 +2,28 @@
 import { reduceMotion, replay } from '../core/env.js';
 
 export let sfx;
+let ctx = null;
+
+/** One lazy shared AudioContext for the office, created only while sound is on. */
+export function getAudioCtx() {
+  if (!sfx?.on) return null;
+  if (!ctx) {
+    try {
+      const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+      if (AC) ctx = new AC();
+    } catch { /* no audio */ }
+  }
+  if (ctx?.state === 'suspended') ctx.resume?.()?.catch?.(() => {});
+  return ctx;
+}
 
 export function setup() {
   /* ---------- sounds: synthesized in the browser (no files), each kind rate-limited, muted with one switch ---------- */
   sfx = (() => {
-    let ctx = null, on = true;
+    let on = true;
     try { on = localStorage.getItem('office-sound') !== 'off'; } catch { /* storage blocked */ }
     const last = new Map();
-    const unlock = () => { if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { /* no audio */ } } if (ctx?.state === 'suspended') ctx.resume(); };
+    const unlock = () => { getAudioCtx(); };
     addEventListener('pointerdown', unlock, { passive: true }); addEventListener('keydown', unlock);
     const tone = (f, t0, dur, type = 'sine', vol = 0.15, f2 = null) => {
       const o = ctx.createOscillator(), g = ctx.createGain();

@@ -14,7 +14,7 @@ import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { $, el, officeNow, replay } from '../../core/env.js';
 import { canvasTex } from '../../scene/blocks.js';
 import { boxAt, colorize, mergeAll, vmat } from '../terrace.js';
-import { sfx } from '../../audio/sfx.js';
+import { getAudioCtx, sfx } from '../../audio/sfx.js';
 import { icon } from '../../ui/icons.js';
 import { toast } from '../../ui/activity.js';
 import { puffs } from './street-corner.js';
@@ -32,9 +32,8 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const yawTo = (dx, dz) => Math.atan2(-dz, dx);   // (figures face +x; this turns them to face (dx, dz))
 
 /* the clink of glasses: two short bright tings, a little apart, only with the office's sounds on */
-let actx = null;
-if (typeof addEventListener !== 'undefined') addEventListener('pointerdown', () => { if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch { /* no audio */ } } if (actx?.state === 'suspended') actx.resume(); }, { passive: true });
 function clink() {
+  const actx = getAudioCtx();
   if (!actx || actx.state !== 'running' || !sfx?.on || replay.on) return;
   const t0 = actx.currentTime + 0.02;
   for (const [f, dt, v] of [[2637, 0, 0.05], [3136, 0.045, 0.04], [2793, 0.11, 0.035], [3520, 0.16, 0.025]]) {

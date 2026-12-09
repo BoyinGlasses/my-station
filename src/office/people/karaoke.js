@@ -17,7 +17,7 @@ import { sessions, workers } from './workers.js';
 import { asleep, free, quip } from './errands.js';
 import { chatSay } from '../ui/group-chat.js';
 import { toast } from '../ui/activity.js';
-import { sfx } from '../audio/sfx.js';
+import { getAudioCtx, sfx } from '../audio/sfx.js';
 import { lang, t as tr } from '../../i18n/index.js';
 
 let K = null;      // a session in the box: { npc, singers: [{ w, e, at }], song, tn, stage: walk | menu | sing | score | leave, t0, score, songs, at, end }
@@ -37,17 +37,17 @@ const secs = () => (K?.t0 ? (performance.now() - K.t0) / 1000 : 0);
 const beats = () => secs() / SONGS[K.song].beat;
 
 /* ---------- the sound: the tune sung by a soft "ah" with an echo, e-piano chords, a bass, a light kit ---------- */
-let AC = null, mix = null, hiss = null;
-const unlock = () => { if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch { /* no audio */ } } if (AC?.state === 'suspended') AC.resume(); };
+let mix = null, hiss = null;
 const loud = () => (ME ? 0.13 : 0.045);   // (people singing in there: quietly; you: up)
 function stopSong() {
   if (!mix) return;
   const m = mix; mix = null;
-  try { m.out.gain.setTargetAtTime(0, AC.currentTime, 0.05); } catch { /* closed */ }
+  try { m.out.gain.setTargetAtTime(0, m.ac.currentTime, 0.05); } catch { /* closed */ }
   setTimeout(() => { try { m.out.disconnect(); m.lfo.stop(); } catch { /* gone */ } }, 500);
 }
 function playSong(i, tn) {
   stopSong();
+  const AC = getAudioCtx();
   if (!AC || AC.state !== 'running' || !sfx.on || replay.on) return;
   const song = SONGS[i], B = song.beat, t0 = AC.currentTime + 0.05, f = (m) => 440 * 2 ** ((m - 69) / 12);
   const out = AC.createGain(); out.gain.value = loud(); out.connect(AC.destination);
@@ -72,7 +72,7 @@ function playSong(i, tn) {
     for (const k of [0, 2]) note(out, t + k * B, B * 1.4, song.base - 12 + c[0], 'triangle', 0.12, 0.01, 0.15, false);
     for (let k = 0; k < 4; k++) { if (k % 2 === 0) kick(t + k * B); hat(t + k * B + B / 2); }
   }
-  mix = { out, lfo };
+  mix = { ac: AC, out, lfo };
 }
 
 /* ---------- a session ---------- */
@@ -149,7 +149,7 @@ function onKey(e, down) {
   if (!down || K?.stage !== 'menu') return;
   if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'ArrowUp' || e.code === 'KeyW') { ME.pick = (ME.pick + SONGS.length - 1) % SONGS.length; sfx.play('click'); }
   if (e.code === 'ArrowRight' || e.code === 'KeyD' || e.code === 'ArrowDown' || e.code === 'KeyS') { ME.pick = (ME.pick + 1) % SONGS.length; sfx.play('click'); }
-  if (e.code === 'Space' || e.code === 'Enter') { unlock(); sing(ME.pick); fp.anim = 'sing'; }
+  if (e.code === 'Space' || e.code === 'Enter') { getAudioCtx(); sing(ME.pick); fp.anim = 'sing'; }
 }
 
 /* ---------- the screen ---------- */
@@ -329,7 +329,6 @@ export function setup() {
   if (!PRO || !KTV) return;
   makeNotes();
   nextAt = rand(240, 600);
-  addEventListener('pointerdown', () => { if (sfx.on) unlock(); }, { passive: true }); addEventListener('keydown', () => { if (sfx.on) unlock(); });
   window.addEventListener('keydown', (e) => onKey(e, true), true);
   window.addEventListener('keyup', (e) => onKey(e, false), true);
   drawScreen();

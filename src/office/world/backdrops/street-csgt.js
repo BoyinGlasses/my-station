@@ -21,7 +21,7 @@ import { $, el, officeNow, replay } from '../../core/env.js';
 import { canvasTex } from '../../scene/blocks.js';
 import { GY, boxAt, colorize, mergeAll, vmat } from '../terrace.js';
 import { wx } from '../../life/weather.js';
-import { sfx } from '../../audio/sfx.js';
+import { getAudioCtx, sfx } from '../../audio/sfx.js';
 import { icon } from '../../ui/icons.js';
 import { chatSay } from '../../ui/group-chat.js';
 import { sessions, workers } from '../../people/workers.js';
@@ -191,9 +191,8 @@ function flashLamps(bike, t, on) {
 }
 
 /* ---------- the whistle: one long blast (a pea whistle's warble), only with the office's sounds on and in view ---------- */
-let actx = null;
-if (typeof addEventListener !== 'undefined') addEventListener('pointerdown', () => { if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch { /* no audio */ } } if (actx?.state === 'suspended') actx.resume(); }, { passive: true });
 function whistle() {
+  const actx = getAudioCtx();
   if (!actx || actx.state !== 'running' || !sfx?.on || replay.on) return;
   const t0 = actx.currentTime + 0.02, dur = 0.85, o = actx.createOscillator(), trill = actx.createOscillator(), depth = actx.createGain(), g = actx.createGain();
   o.type = 'triangle'; o.frequency.setValueAtTime(2750, t0); trill.frequency.value = 34; depth.gain.value = 260;
