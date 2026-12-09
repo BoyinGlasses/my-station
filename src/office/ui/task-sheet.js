@@ -13,7 +13,7 @@ import { modelChoices } from './model-choices.js';
 import { t as tr, locale } from '../../i18n/index.js';
 
 const q = () => (TOKEN ? `?k=${encodeURIComponent(TOKEN)}` : '');
-let sheet = null;
+let sheet = null, openSeq = 0;
 
 /* ---------- speaking instead of typing: the browser's speech recognition, in the office's language ---------- */
 const SR = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
@@ -48,16 +48,20 @@ export async function shrink(file) {
 
 /** Opens the sheet inside the chat window; to: { sid } (a conversation) or { dir } (a folder) to start with; text. */
 export async function openTaskSheet(host, { to = null, text = '' } = {}) {
-  sheet?.remove();
+  const seq = ++openSeq;
+  sheet?.remove(); sheet = null;
   let stopMic = null;
   const r = await fetch(`/api/tasks${q()}`).then((x) => x.json()).catch(() => null);
-  sheet = el('div', 'zc-task'); sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-label', tr('chat.task.title'));
+  if (seq !== openSeq) return;
+  const dlg = el('div', 'zc-task'); dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-label', tr('chat.task.title'));
+  sheet = dlg;
+  const dismiss = () => { stopMic?.(); stopMic = null; dlg.remove(); if (sheet === dlg) sheet = null; };
   const head = el('div', 'zc-task-head'), close = el('button', 'zc-ib'); close.type = 'button'; close.title = tr('chat.close'); close.append(icon('x'));
-  close.addEventListener('click', () => { stopMic?.(); sheet.remove(); sheet = null; });
+  close.addEventListener('click', dismiss);
   head.append(el('b', null, `📋 ${tr('chat.task.title')}`), close);
-  sheet.append(head);
-  if (!r?.ok) { sheet.append(el('p', 'zc-task-note', tr('drawer.unreachable'))); host.append(sheet); return; }
-  if (!r.allowed) { sheet.append(el('p', 'zc-task-note', tr('chat.task.notAllowed'))); host.append(sheet); return; }
+  dlg.append(head);
+  if (!r?.ok) { dlg.append(el('p', 'zc-task-note', tr('drawer.unreachable'))); host.append(dlg); return; }
+  if (!r.allowed) { dlg.append(el('p', 'zc-task-note', tr('chat.task.notAllowed'))); host.append(dlg); return; }
   // who it goes to: the conversations (their folder), then "a new one in…" each folder
   const toSid = to?.id ? r.sessions.find((s) => s.id === to.id)?.sid : to?.sid;
   const agents = r.agents || [];
@@ -95,11 +99,11 @@ export async function openTaskSheet(host, { to = null, text = '' } = {}) {
   go.addEventListener('click', async () => {
     stopMic?.(); stopMic = null; go.disabled = true; go.textContent = tr('chat.task.sending');
     const res = await fetch(`/api/tasks${q()}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...pick, text: field.value, model: model.value.trim(), images: photos, fresh: !!pick.dir }) }).then((x) => x.json()).catch(() => null);
-    if (res?.ok) { toast(tr('chat.task.started'), 5000); sheet.remove(); sheet = null; return; }
+    if (res?.ok) { toast(tr('chat.task.started'), 5000); dismiss(); return; }
     toast(res?.message || tr('drawer.unreachable'), 6000); go.textContent = tr('chat.task.send'); sync();
   });
-  sheet.append(list, choices.element, model, field, thumbs, tools, el('p', 'zc-task-note', tr('chat.task.note')), go);
-  if (r.running.length) sheet.append(el('p', 'zc-task-note', tr('chat.task.running', { n: r.running.length })));
-  host.append(sheet);
-  sync(); setTimeout(() => field.focus({ preventScroll: true }), 50);
+  dlg.append(list, choices.element, model, field, thumbs, tools, el('p', 'zc-task-note', tr('chat.task.note')), go);
+  if (r.running.length) dlg.append(el('p', 'zc-task-note', tr('chat.task.running', { n: r.running.length })));
+  host.append(dlg);
+  sync(); setTimeout(() => { if (dlg.isConnected) field.focus({ preventScroll: true }); }, 50);
 }
