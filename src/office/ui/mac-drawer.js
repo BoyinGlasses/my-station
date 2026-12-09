@@ -120,10 +120,15 @@ function startDrag(e, grip) {
   addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up); addEventListener('blur', up);
 }
 async function saveOrder(rows, slug) {
-  const order = blocksOf(rows).map((b) => b.dataset.slug), first = state.limits?.auto?.order?.[0];
+  const order = blocksOf(rows).map((b) => b.dataset.slug), hasPrev = !!(state.limits?.auto && 'order' in state.limits.auto), prev = state.limits?.auto?.order ? [...state.limits.auto.order] : undefined, first = prev?.[0];
   if (state.limits?.auto) state.limits.auto.order = order;
   const r = await post('/api/accounts/order', { order });
-  if (!r.ok) { toast(tr('mac.plan.useFailed')); return; }
+  if (!r.ok) {
+    if (state.limits?.auto) { if (hasPrev) state.limits.auto.order = prev; else delete state.limits.auto.order; }
+    renderLimits();
+    toast(tr('mac.plan.useFailed'));
+    return;
+  }
   if (state.limits) state.limits.auto = r;
   renderLimits();
   $('plan-rows').querySelector(`.acct-block[data-slug="${CSS.escape(slug)}"] .acct-grip`)?.focus();
