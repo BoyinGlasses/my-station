@@ -579,7 +579,8 @@ function openConv(t) {
   const s = sessions.get(t.id); if (!s) { toast(tr('chat.conv.gone')); return; }
   closeConv();
   if (target?.sid !== t.sid) setTarget({ id: t.id, sid: t.sid, name: t.name, folder: t.folder });
-  conv = { ...t, sig: '' };
+  const me = { ...t, sig: '' };
+  conv = me;
   const head = el('div', 'zc-conv-h'), back = el('button', 'zc-ib'); back.type = 'button'; back.title = tr('chat.conv.back'); back.append(icon('chevron'));
   back.addEventListener('click', closeConv);
   const who = el('span', 'zc-men-t'); who.append(el('b', null, t.name), el('small', null, `📁 ${t.folder}`));
@@ -587,16 +588,17 @@ function openConv(t) {
   const list = el('div', 'zc-conv-list');
   convEl.replaceChildren(head, list); convEl.hidden = false; body.hidden = true;
   const load = async () => {
-    if (!conv || document.hidden) return;
+    if (!conv || conv !== me || conv.id !== t.id || root.hidden || document.hidden) return;
     const p = new URLSearchParams({ id: t.id }); if (TOKEN) p.set('k', TOKEN);
     const r = await fetch(`/api/log?${p}`).then((x) => x.json()).catch(() => null);
-    if (!conv || !r?.items) return;
+    if (!conv || conv !== me || conv.id !== t.id || root.hidden || document.hidden || !r?.items) return;
     const sig = `${r.items.length}:${r.items.at(-1)?.ts}:${r.items.at(-1)?.text?.length || 0}`; if (sig === conv.sig) return; conv.sig = sig;
     const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
     list.replaceChildren(...convItems(r.items));
     if (atEnd || !list.dataset.seen) { list.scrollTop = list.scrollHeight; list.dataset.seen = '1'; }
   };
-  load(); conv.timer = setInterval(load, 5000);
+  me.load = load;
+  load(); me.timer = setInterval(load, 5000);
 }
 function closeConv() { if (!conv) return; clearInterval(conv.timer); conv = null; convEl.hidden = true; convEl.replaceChildren(); body.hidden = false; body.scrollTop = body.scrollHeight; }
 // the transcript's items as the conversation: yours on the right, Claude's (laid out) on the left, its steps as small lines
@@ -882,11 +884,15 @@ function build() {
 }
 export function toggle(on = !chat.open) {
   if (!root) build();
-  if (!on) readTo = [...chat.msgs].reverse().find((m) => m.kind !== 'sys')?.id || null;   // (where to draw "Tin nhắn mới" next time)
+  if (!on) {
+    readTo = [...chat.msgs].reverse().find((m) => m.kind !== 'sys')?.id || null;   // (where to draw "Tin nhắn mới" next time)
+    if (conv) { clearInterval(conv.timer); conv.timer = 0; }
+  }
   root.hidden = !on; setOpen(on); $('btn-chat')?.setAttribute('aria-pressed', String(on));
   state.covered = on && document.documentElement.classList.contains('is-phone');   // (full screen on a phone: the office under it barely draws)
   if (on) {
     redraw(); drawTyping();
+    if (conv) { conv.load(); clearInterval(conv.timer); conv.timer = setInterval(conv.load, 5000); }
     const line = body.querySelector('.zc-newline');
     if (line) line.scrollIntoView({ block: 'center' }); else body.scrollTop = body.scrollHeight;
     $('zc-peek')?.setAttribute('hidden', ''); fitKeyboard(); setTimeout(() => input.focus({ preventScroll: true }), 30);
