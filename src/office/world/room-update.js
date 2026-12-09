@@ -145,7 +145,7 @@ function updateBedding(d, s, w, dt) {
   }
 }
 export function setLedMood(level) {
-  if (level === ledMood) return; ledMood = level;
+  if (!leds.length || level === ledMood) return; ledMood = level;
   for (const m of leds) m.emissive.set(level === 'critical' ? '#FF5A4E' : level === 'warn' ? '#FFB347' : m.userData.base);
 }
 export function setNight(on) {
