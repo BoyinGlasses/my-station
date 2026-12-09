@@ -67,7 +67,12 @@ const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude');
 const SESS_DIR = path.join(CLAUDE_DIR, 'sessions');
 // STATION_LOG / OFFICE_LOG: append the server's output to a file (the Windows sign-in script has nowhere else to put it)
 const LOG_FILE = envOf('LOG');
-if (LOG_FILE) { const out = fs.createWriteStream(LOG_FILE, { flags: 'a' }); process.stdout.write = process.stderr.write = out.write.bind(out); }
+if (LOG_FILE) {
+  try { fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true }); } catch { /* handled by stream error */ }
+  const out = fs.createWriteStream(LOG_FILE, { flags: 'a' });
+  out.on('error', () => {});
+  process.stdout.write = process.stderr.write = out.write.bind(out);
+}
 const DATA_DIR = dataDir(ROOT);   // tests and a second dev copy use their own
 const ACTION_LOG = path.join(DATA_DIR, 'actions.log');
 const PAGE_FILES = new Set(['/favicon.ico', '/icon.svg', '/apple-icon.png', '/opengraph-image.jpg', '/twitter-image.jpg', '/manifest.webmanifest', '/sw.js', '/icon-512.png']);   // (app/: the tab icons, the share card, the app on a phone's home screen; public/: its worker and big icon)

@@ -463,3 +463,16 @@ test('prepack removeSourceMaps deletes nested Turbopack bracketed .map files whi
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('server creates missing LOG_FILE parent directories without crashing on startup', { timeout: 15_000 }, async () => {
+  const logRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'station-logdir-'));
+  const logFile = path.join(logRoot, 'nested', 'logs', 'server.log');
+  const s = await startServer({ extraEnv: { STATION_LOG: logFile } });
+  try {
+    assert.equal((await fetch(`${s.base}/health`)).status, 200);
+    assert.equal(fs.existsSync(logFile), true, 'LOG_FILE should be created inside nested directory');
+  } finally {
+    await s.stop();
+    fs.rmSync(logRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+});
