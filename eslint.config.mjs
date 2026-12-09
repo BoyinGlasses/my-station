@@ -15,7 +15,7 @@ export default defineConfig([
   { files: ['src/office/**/*.js', 'src/panel/**/*.js', 'src/shared/**/*.js', 'src/i18n/**/*.js', 'server/**/*.mjs', 'bin/**/*.mjs', 'hooks/**/*.mjs', 'scripts/**/*.mjs', 'tests/**/*.{mjs,js}'], rules: { 'no-undef': 'error' } },
   { files: ['public/sw.js'], languageOptions: { globals: { self: 'readonly', URL: 'readonly' } }, rules: { 'no-undef': 'error' } },
   // the editors load an extension with require(): CommonJS, as VS Code wants it (vscode-extension/)
-  { files: ['vscode-extension/**/*.js'], languageOptions: { sourceType: 'commonjs', globals: { require: 'readonly', module: 'writable' } }, rules: { '@typescript-eslint/no-require-imports': 'off' } },
+  { files: ['vscode-extension/**/*.js'], languageOptions: { sourceType: 'commonjs', globals: { require: 'readonly', module: 'writable' } }, rules: { '@typescript-eslint/no-require-imports': 'off', 'no-undef': 'error' } },
   // the dictionaries are plain `export default { … }` objects, one per area
   { files: ['src/i18n/locales/**'], rules: { 'import/no-anonymous-default-export': 'off' } },
 ]);
