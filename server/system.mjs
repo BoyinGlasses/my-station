@@ -507,6 +507,15 @@ export function within(p, roots) {
   return roots.some((root) => { const base = normPath(root); return r.startsWith(base.endsWith(path.sep) ? base : base + path.sep); });
 }
 
+export function offeredKillPids(snap, force = false) {
+  return new Set([
+    ...snap.devServers.map((d) => d.pid),
+    ...snap.claude.filter((c) => !c.busy || force).map((c) => c.pid),
+    ...snap.orphans.map((o) => o.pid),
+    ...(snap.tips || []).filter((t) => t.action === 'kill').map((t) => t.target),
+  ]);
+}
+
 export async function sysAction({ action, target, force, start, items }) {
   // several idle Claude sessions at once (the drawer's main button, and closing idle sessions on a timer): the same checks
   // as closing one, never forced, never a session that is working
@@ -528,7 +537,7 @@ export async function sysAction({ action, target, force, start, items }) {
   if (action === 'kill') {
     const pid = Number(target);
     const snap = await buildSnapshot();
-    const offered = new Set([...snap.devServers.map((d) => d.pid), ...snap.claude.filter((c) => !c.busy || force).map((c) => c.pid), ...snap.orphans.map((o) => o.pid)]);
+    const offered = offeredKillPids(snap, force);
     if (!offered.has(pid)) return { ok: false, message: tr('server.sys.result.notOffered') };
     const P = await processes();
     if (protectedPids(P).has(pid)) return { ok: false, message: tr('server.sys.result.protected') };
