@@ -21,14 +21,40 @@ const PRICES = [
 ];
 const priceOf = (model) => { for (const [re, i, o, cr] of PRICES) if (re.test(model)) return { i, o, cr }; return null; };
 const CHUNK = 8 * 1024 * 1024;
-const files = new Map();   // path -> { offset, seen: Map(message id -> output tokens) }
+const MAX_FILES = 2000;
+const MAX_DONE = 10_000;
+const states = new WeakMap();   // usage obj -> { files: Map(path -> { offset, seen, mtimeMs, size }), done: Map(path -> { offset, mtimeMs, size }) }
+
+function stateOf(u) {
+  let s = states.get(u);
+  if (!s) { s = { files: new Map(), done: new Map() }; states.set(u, s); }
+  return s;
+}
 
 // New complete lines since the last read; a half-written last line stays for next time.
-async function readNew(file) {
+async function readNew(state, file, maxFiles = MAX_FILES) {
   let st; try { st = await fsp.stat(file); } catch { return null; }
+  const { files, done } = state;
   let f = files.get(file);
-  if (!f || st.size < f.offset) { f = { offset: 0, seen: new Map() }; files.set(file, f); if (files.size > 200) files.delete(files.keys().next().value); }
-  else { files.delete(file); files.set(file, f); }
+  if (!f) {
+    const prev = done.get(file);
+    if (prev && st.size === prev.offset && st.mtimeMs === prev.mtimeMs) return null;
+    const offset = prev && st.size >= prev.offset ? prev.offset : 0;
+    done.delete(file);
+    f = { offset, seen: new Map(), mtimeMs: st.mtimeMs, size: st.size };
+    files.set(file, f);
+    while (files.size > maxFiles) {
+      const [oldPath, oldF] = files.entries().next().value;
+      files.delete(oldPath);
+      done.delete(oldPath);
+      done.set(oldPath, { offset: oldF.offset, mtimeMs: oldF.mtimeMs, size: oldF.size });
+      if (done.size > MAX_DONE) done.delete(done.keys().next().value);
+    }
+  } else {
+    if (st.size < f.offset) { f.offset = 0; f.seen.clear(); }
+    f.mtimeMs = st.mtimeMs; f.size = st.size;
+    files.delete(file); files.set(file, f);
+  }
   if (st.size === f.offset) return null;
   const len = Math.min(CHUNK, st.size - f.offset), buf = Buffer.alloc(len);
   const fh = await fsp.open(file, 'r');
@@ -48,12 +74,13 @@ async function readNew(file) {
 export function blankUsage() { return { cost: 0, in: 0, out: 0, ctx: 0, model: '' }; }
 
 // Adds whatever the transcripts gained since the last call to `u`; returns true when something changed.
-export async function scanUsage(u, main, subDir) {
+export async function scanUsage(u, main, subDir, opts) {
+  const state = stateOf(u), maxFiles = opts?.maxFiles ?? MAX_FILES;
   const list = main ? [main] : [];
   if (subDir) { try { for (const n of await fsp.readdir(subDir)) if (n.endsWith('.jsonl')) list.push(path.join(subDir, n)); } catch { /* no subagents yet */ } }
   let changed = false;
   for (const file of list) {
-    const r = await readNew(file);
+    const r = await readNew(state, file, maxFiles);
     if (!r) continue;
     for (const line of r.lines) {
       // Esc in Claude Code writes this marker and sends no Stop hook: the turn is over.

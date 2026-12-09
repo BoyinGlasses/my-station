@@ -80,3 +80,34 @@ test('scanUsage handles >8MB transcript line without crashing or aborting subage
   // Second scan finishes the tail of the oversized line cleanly
   assert.equal(await scanUsage(u, main, subDir), false);
 });
+
+test('scanUsage does not double-count tokens past 200 files or after LRU eviction', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-usage-lru-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const main = path.join(dir, 'main.jsonl');
+  const subDir = path.join(dir, 'subagents');
+  fs.mkdirSync(subDir);
+  const rec = (id, inp, out) => `${JSON.stringify({ type: 'assistant', message: { id, model: 'claude-sonnet-4-6', usage: { input_tokens: inp, output_tokens: out } } })}\n`;
+
+  fs.writeFileSync(main, rec('m0', 100, 10));
+  for (let i = 0; i < 220; i++) fs.writeFileSync(path.join(subDir, `s${i}.jsonl`), rec(`id-${i}`, 10, 1));
+
+  // Default cap handles >200 files without double-counting on repeat scans
+  const u1 = blankUsage();
+  assert.equal(await scanUsage(u1, main, subDir), true);
+  assert.equal(u1.in, 100 + 220 * 10);
+  assert.equal(u1.out, 10 + 220);
+  assert.equal(await scanUsage(u1, main, subDir), false);
+  assert.equal(u1.in, 100 + 220 * 10);
+
+  // Forced eviction (maxFiles: 5) preserves offsets and only reads appended bytes
+  const u2 = blankUsage();
+  assert.equal(await scanUsage(u2, main, subDir, { maxFiles: 5 }), true);
+  assert.equal(u2.in, 100 + 220 * 10);
+  assert.equal(await scanUsage(u2, main, subDir, { maxFiles: 5 }), false);
+  assert.equal(u2.in, 100 + 220 * 10);
+  fs.appendFileSync(path.join(subDir, 's0.jsonl'), rec('id-0-more', 50, 5));
+  assert.equal(await scanUsage(u2, main, subDir, { maxFiles: 5 }), true);
+  assert.equal(u2.in, 100 + 220 * 10 + 50);
+  assert.equal(u2.out, 10 + 220 + 5);
+});
