@@ -115,7 +115,7 @@ function infer() {
 }
 
 /* ---------- name tabs on the pods' screens ---------- */
-let tabsTex = null, tabsMesh = null, tabsKey = '';
+let tabsTex = null, tabsMat = null, tabsMesh = null, tabsKey = '';
 const pending = new Set();   // new sessions whose tab HR has yet to put up
 const TAB_W = 256, TAB_H = 64, COLS = 4;
 function drawTabs(names) {
@@ -146,7 +146,8 @@ function buildTabs(names) {
     }
   });
   if (!list.length) return;
-  tabsMesh = new THREE.Mesh(mergeGeos(list), new THREE.MeshStandardMaterial({ map: tabsTex, roughness: 0.8 }));
+  tabsMat ||= new THREE.MeshStandardMaterial({ map: tabsTex, roughness: 0.8 });
+  tabsMesh = new THREE.Mesh(mergeGeos(list), tabsMat);
   tabsMesh.userData.noMerge = true; scene.add(tabsMesh);
 }
 function mergeGeos(list) {
