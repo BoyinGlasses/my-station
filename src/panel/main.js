@@ -276,7 +276,7 @@ export function startPanel() {
   addEventListener('pagehide', () => { if (STATIC) return; try { navigator.sendBeacon(q('/api/presence'), new Blob([JSON.stringify({ page: PAGE, focused: false })], { type: 'application/json' })); } catch { /* gone */ } });
   setInterval(() => { if (document.hasFocus()) presence(); }, 2000);
   setInterval(tick, 1000);
-  startQuota(); startMac(macBox, { q }); startKeys();
+  startQuota(); if (!STATIC) startMac(macBox, { q }); startKeys();
   setInterval(draw, 30_000);   // ("2 min ago")
   connect(); draw(); presence();
 }
