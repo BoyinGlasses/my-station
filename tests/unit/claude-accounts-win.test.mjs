@@ -75,3 +75,26 @@ test('fetchPlanUsage broadcasts missing-login, 401, and 429 retry-after notices'
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('startLogin spawn error cleans up timers and broadcasts failed state', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-claude-login-err-'));
+  try {
+    const sent = [];
+    const acct = createClaudeAccounts({
+      root: dir, dataDir: path.join(dir, 'data'), port: 4310, home: dir, claudeDir: path.join(dir, '.claude'),
+      prefs: { get: () => false, set: () => {} },
+      osAdapter: { claudeLogin: async () => null },
+      findClaude: () => ({ file: path.join(dir, 'missing-claude-bin-xyz'), args: [] }),
+      sysSnapshot: async () => null, sysAction: async () => null,
+      sessions: new Map(), pending: new Map(),
+      chat: { system: () => {} }, pub: (s) => s, broadcast: (m) => sent.push(m),
+      watching: () => false, actionLog: path.join(dir, 'actions.log'), tr: (k) => k,
+    });
+    const L = acct.startLogin('broken');
+    const deadline = Date.now() + 2000;
+    while (L.state === 'waiting' && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
+    assert.equal(L.state, 'failed');
+    assert.equal(L.note, 'server.account.noCli');
+    assert.ok(sent.some((m) => m.k === 'acctlogin' && m.name === 'broken' && m.state === 'failed'));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

@@ -302,13 +302,24 @@ export function createClaudeAccounts({
     let out = '';
     const seen = (d) => { out = (out + d).slice(-4000); const m = !L.url && /visit:\s*(https:\/\/\S+)/.exec(out); if (m) { L.url = m[1]; pushLogin(L); } };
     L.child.stdout.on('data', seen); L.child.stderr.on('data', seen); L.child.stdin.on('error', () => {});
-    const look = setInterval(() => { try { const u = fs.readFileSync(urlFile, 'utf8').trim(); if (u && u !== L.url) { L.url = u; pushLogin(L); } } catch { /* not yet */ } }, 500);
+    const look = process.platform === 'win32' ? null : setInterval(() => { try { const u = fs.readFileSync(urlFile, 'utf8').trim(); if (u && u !== L.url) { L.url = u; pushLogin(L); } } catch { /* not yet */ } }, 500);
+    look?.unref?.();
     const stop = setTimeout(() => L.child.kill(), 15 * 60e3);
-    L.child.on('error', () => { L.state = 'failed'; L.note = tr('server.account.noCli'); });
+    stop.unref?.();
+    let done = false;
+    const cleanup = () => {
+      if (done) return;
+      done = true;
+      if (look) clearInterval(look);
+      clearTimeout(stop);
+      fsp.rm(urlFile, { force: true }).catch(() => {});
+      scanAccounts();
+      pushLogin(L);
+    };
+    L.child.on('error', () => { L.state = 'failed'; L.note = tr('server.account.noCli'); cleanup(); });
     L.child.on('exit', (code) => {
-      clearInterval(look); clearTimeout(stop);
       if (L.state === 'waiting') { L.state = code === 0 ? 'done' : 'failed'; if (code !== 0) L.note = clip(oneLine(out.trim().split('\n').filter(Boolean).pop() || ''), 140); }
-      scanAccounts(); pushLogin(L);
+      cleanup();
     });
     watchLogins();
     return L;
