@@ -65,7 +65,7 @@ export function createTenure({ dataDir, claudeDir, nameOf, now = () => Date.now(
   function touch(name, { at = now(), turn = false, cwd = '' } = {}) {
     if (!name) return null;
     let p = t.projects[name], change = null;
-    if (!p) { p = t.projects[name] = { first: at, last: at, days: 0, lastDay: '', turns: 0 }; change = 'new'; cap(); lookBack(name, cwd); }
+    if (!p) { p = t.projects[name] = { first: at, last: at, days: 0, lastDay: '', turns: 0 }; change = 'new'; cap(); lookBack(name, cwd).catch(() => {}); }
     const ready = promoteDue(p);
     if (p.farewell) { p.back = at; p.farewell = 0; change = 'back'; }
     const d = dayOf(at); if (p.lastDay !== d) { p.lastDay = d; p.days = (p.days || 0) + 1; }

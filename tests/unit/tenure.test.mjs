@@ -144,3 +144,16 @@ test('a fresh install: everything in the transcripts is permanent, only what sta
   assert.deepEqual(t.list(30).filter((p) => p.intern).map((p) => p.name), ['started-today']);
   fs.rmSync(d.root, { recursive: true, force: true });
 });
+
+test('lookBack errors are caught instead of becoming unhandled rejections', async (ctx) => {
+  const d = dirs(ctx);
+  let calls = 0;
+  const t = make(d, () => NOW, (what) => {
+    calls++;
+    if (what === 'intern') throw new Error('boom');
+  });
+  t.touch('crash-lookback', { at: NOW, cwd: '/tmp/crash-lookback' });
+  await tick();
+  assert.ok(calls >= 2);
+  assert.equal(t.get('crash-lookback').checked, true);
+});
