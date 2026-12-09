@@ -46,6 +46,25 @@ export function createClaudeAccounts({
   const PIN_DIR = path.join(dataDir, 'resume-on');
   const OTHERS_FILE = path.join(dataDir, 'others-usage.json');
 
+  let writeSeq = 0;
+  const writeQueues = new Map();
+  function writeJsonAtomic(file, obj) {
+    const body = JSON.stringify(obj);
+    const run = async () => {
+      const tmp = `${file}.${process.pid}.${++writeSeq}.tmp`;
+      try {
+        await fsp.mkdir(path.dirname(file), { recursive: true });
+        await fsp.writeFile(tmp, body);
+        await fsp.rename(tmp, file);
+      } catch {
+        await fsp.rm(tmp, { force: true }).catch(() => {});
+      }
+    };
+    const next = (writeQueues.get(file) || Promise.resolve()).then(run, run);
+    writeQueues.set(file, next);
+    return next;
+  }
+
   let planLimits = null;
   try { planLimits = JSON.parse(fs.readFileSync(LIMITS_FILE, 'utf8')); } catch { /* none yet */ }
   let planBusy = null, usageNote = null, usageWait = 0, usageBackoff = 0;
@@ -104,7 +123,7 @@ export function createClaudeAccounts({
     const moved = sig(planLimits) !== sig(next);
     planLimits = next;
     if (moved) { broadcast({ k: 'limits', limits: limitsOut(), note: '' }); repick(); }
-    fsp.writeFile(LIMITS_FILE, JSON.stringify(planLimits)).catch(() => {});
+    writeJsonAtomic(LIMITS_FILE, planLimits);
   }
 
   function acctLabel(slug) { return clip(String(prefs.get('accountNames')?.[slug] || ''), 24); }
@@ -160,7 +179,7 @@ export function createClaudeAccounts({
 
   function saveOthers() {
     const keep = Object.fromEntries([...others].filter(([, o]) => o.windows).map(([d, o]) => [d, { windows: o.windows, at: o.at, account: o.account }]));
-    fsp.writeFile(OTHERS_FILE, JSON.stringify(keep)).catch(() => {});
+    writeJsonAtomic(OTHERS_FILE, keep);
   }
 
   function fetchPlanUsage(force = false) {
