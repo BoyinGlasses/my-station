@@ -91,7 +91,7 @@ const {
   readJson, withJson, json, readForm,
   tsUrl, lanUrl, pinCookie, pinCookieOf, cookieOk, authorized,
   pinFails, pinLockedUntil, pinFailed, pinPage, lockMsg,
-} = createAuth({ dataDir: DATA_DIR, token: TOKEN, port: PORT, tunnel: () => tunnel, lang: () => prefs.lang(), tr });
+} = createAuth({ dataDir: DATA_DIR, token: TOKEN, port: PORT, tunnel: () => tunnel, lang: () => prefs.lang(), tr, onPinChange: () => disconnectRemote() });
 
 /* ---------- text helpers ---------- */
 const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
@@ -271,17 +271,26 @@ function todoOp(b) {
 
 /* ---------- SSE ---------- */
 const clients = new Set();
-function send(res, obj) { res.write(`data: ${JSON.stringify(obj)}\n\n`); }
+function send(res, obj) { if (!res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(obj)}\n\n`); }
 /* The same messages for a page that asks instead of keeping a stream open: through the Cloudflare quick tunnel, which holds
    a stream's data back until it ends (quick tunnels don't do server-sent events), GET /api/live?since=<n> waits up to 25 s
    for what was broadcast after message n and answers as soon as there is something. The last 400 are kept. */
 const backlog = [], waiting = new Set();
 let sent = 0, polledAt = 0;   // (sent: how many messages so far, the number of the last)
 const watching = () => clients.size > 0 || Date.now() - polledAt < 60_000;   // (a page open: a stream, or asking now and then)
+function disconnectRemote() {
+  for (const c of [...clients]) if (!c.local) c.close();
+  for (const w of [...waiting]) if (!w.local) w.reject();
+  try { for (const srv of [...lanServers.values(), tunnel?.srv]) srv?.closeIdleConnections?.(); } catch { /* starting */ }
+}
 function broadcast(obj) {
-  for (const c of clients) send(c.res, obj);
+  let hasRemote = false;
+  for (const c of clients) if (!c.local) { hasRemote = true; break; }
+  if (!hasRemote) for (const w of waiting) if (!w.local) { hasRemote = true; break; }
+  if (hasRemote) currentPin();
+  for (const c of [...clients]) send(c.res, obj);
   backlog.push([++sent, JSON.stringify(obj)]); if (backlog.length > 400) backlog.shift();
-  for (const w of waiting) w();
+  for (const w of [...waiting]) w.send();
   record(obj);
 }
 
@@ -1179,7 +1188,7 @@ const server = http.createServer((req, res) => {
       writePin(own);
       fsp.appendFile(ACTION_LOG, `${new Date().toISOString()} phone pin set ${ip}\n`).catch(() => {});
       // this phone stays in (a new cookie, signed with the new PIN); every other one is cut off once the answer has gone
-      res.on('finish', () => { for (const srv of [...lanServers.values(), tunnel.srv]) srv?.closeAllConnections?.(); });
+      res.on('finish', () => disconnectRemote());
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Set-Cookie': pinCookie(req) }).end(JSON.stringify({ ok: true }));
     });
     return;
@@ -1192,7 +1201,7 @@ const server = http.createServer((req, res) => {
         const own = b?.pin == null ? '' : String(b.pin).replace(/\s/g, '');
         if (own && pinWeak(own)) { json(res, 200, { ok: false, message: tr('server.pin.weak') }); return; }   // (turned down, not an error: the page shows why)
         writePin(own || String(crypto.randomInt(0, 1e6)).padStart(6, '0'));
-        for (const srv of [...lanServers.values(), tunnel.srv]) srv?.closeAllConnections?.();
+        disconnectRemote();
         fsp.appendFile(ACTION_LOG, `${new Date().toISOString()} phone pin ${own ? 'set' : 'new'}\n`).catch(() => {});
         json(res, 200, { ok: true, pin: currentPin() });
         return;
@@ -1669,33 +1678,50 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/stream') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     const local = isLoopback(req);
-    const client = { res };
+    let ping = 0;
+    const client = {
+      res, local,
+      close() { clearInterval(ping); clients.delete(client); try { if (!res.writableEnded && !res.destroyed) res.end(); } catch { /* gone */ } },
+    };
     clients.add(client);
     fetchPlanUsage();   // skipped when the saved reading is fresh
     pollGit().then(() => git.pollCi());
-    scanSessions().then(() => send(res, snapNow(local)));
-    const ping = setInterval(() => res.write(': ping\n\n'), 20_000);
+    scanSessions().then(() => { if (clients.has(client)) send(res, snapNow(local)); });
+    ping = setInterval(() => {
+      if (!local) currentPin();
+      if (!clients.has(client) || res.writableEnded || res.destroyed) return;
+      res.write(': ping\n\n');
+    }, 20_000);
     req.on('close', () => { clearInterval(ping); clients.delete(client); });
     return;
   }
   if (url.pathname === '/api/live') {   // { seq, msgs }: the snapshot first (or when too far behind), then what came after `since`
+    const local = isLoopback(req);
     const at = url.searchParams.get('since'), since = at == null ? -1 : Number(at), fresh = !watching();
     polledAt = Date.now();
     if (!(since >= 0) || since > sent || (backlog.length && since < backlog[0][0] - 1)) {
       if (fresh) { fetchPlanUsage(); pollGit().then(() => git.pollCi()); }
-      scanSessions().then(() => json(res, 200, { seq: sent, msgs: [snapNow(isLoopback(req))] }));
+      scanSessions().then(() => { if (!res.writableEnded && !res.destroyed) json(res, 200, { seq: sent, msgs: [snapNow(local)] }); });
       return;
     }
     let timer = 0;
-    const answer = () => {
-      waiting.delete(answer); clearTimeout(timer);
-      if (res.writableEnded || res.destroyed) return;
-      const msgs = backlog.filter(([n]) => n > since).map(([, d]) => d);
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(`{"seq":${sent},"msgs":[${msgs.join(',')}]}`);
+    const waiter = {
+      local,
+      send() {
+        waiting.delete(waiter); clearTimeout(timer);
+        if (res.writableEnded || res.destroyed) return;
+        const msgs = backlog.filter(([n]) => n > since).map(([, d]) => d);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(`{"seq":${sent},"msgs":[${msgs.join(',')}]}`);
+      },
+      reject() {
+        waiting.delete(waiter); clearTimeout(timer);
+        if (res.writableEnded || res.destroyed) return;
+        json(res, 401, { ok: false, message: tr('server.pin.needed') });
+      },
     };
-    if (sent > since) { answer(); return; }
-    timer = setTimeout(answer, 25_000); waiting.add(answer);
-    req.on('close', () => { waiting.delete(answer); clearTimeout(timer); });
+    if (sent > since) { waiter.send(); return; }
+    timer = setTimeout(() => waiter.send(), 25_000); waiting.add(waiter);
+    req.on('close', () => { waiting.delete(waiter); clearTimeout(timer); });
     return;
   }
   if (url.pathname === '/api/log') {

@@ -61,7 +61,7 @@ export function readForm(req, max = 2_000) {
   });
 }
 
-export function createAuth({ dataDir, token, port, tunnel, lang, tr }) {
+export function createAuth({ dataDir, token, port, tunnel, lang, tr, onPinChange }) {
   const pinFile = path.join(dataDir, 'pin');
   let pinCache = { value: '', at: 0 };
   function writePin(p) {
@@ -71,12 +71,18 @@ export function createAuth({ dataDir, token, port, tunnel, lang, tr }) {
   function currentPin() {
     const now = Date.now();
     if (pinCache.value && now - pinCache.at < 2000) return pinCache.value;
+    const prev = pinCache.value;
     try {
       const p = fs.readFileSync(pinFile, 'utf8').trim();
-      if (PIN_RE.test(p)) { pinCache = { value: p, at: now }; return p; }
+      if (PIN_RE.test(p)) {
+        pinCache = { value: p, at: now };
+        if (prev && prev !== p) onPinChange?.(p, prev);
+        return p;
+      }
     } catch { /* first run */ }
     const p = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
     writePin(p);
+    if (prev && prev !== p) onPinChange?.(p, prev);
     return p;
   }
   currentPin();

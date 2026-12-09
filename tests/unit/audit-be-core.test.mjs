@@ -150,3 +150,99 @@ test('PIN lockout re-checks after body read to block concurrent TOCTOU bursts on
     await s2.stop();
   }
 });
+
+test('PIN rotation disconnects remote /stream and /api/live under --lan and on-disk PIN overwrite while keeping local streams', { timeout: 25_000 }, async () => {
+  const addr = remoteAddr();
+  const s = await startServer({ host: '0.0.0.0' });
+  const openSockets = [];
+  const remoteLogin = (pin) => new Promise((resolve, reject) => {
+    const req = http.request({
+      host: addr, port: s.port, path: '/pin', method: 'POST',
+      headers: { Host: `${addr}:${s.port}`, Origin: `http://${addr}:${s.port}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+    }, (res) => { res.resume(); res.on('end', () => resolve(res.headers['set-cookie']?.[0]?.split(';')[0] || '')); });
+    req.on('error', reject);
+    req.end(`pin=${pin}`);
+  });
+  const openStream = (host, cookie) => new Promise((resolve, reject) => {
+    const req = http.request({
+      host, port: s.port, path: '/stream', method: 'GET',
+      headers: { Host: `${host}:${s.port}`, ...(cookie ? { Cookie: cookie } : {}) },
+    }, (res) => {
+      let data = '', ended = false, resolveEnd;
+      const onEnd = new Promise((r) => { resolveEnd = r; });
+      res.on('data', (c) => { data += c.toString('utf8'); });
+      res.on('end', () => { ended = true; resolveEnd(data); });
+      res.on('close', () => { ended = true; resolveEnd(data); });
+      openSockets.push(req);
+      resolve({ status: res.statusCode, getData: () => data, isEnded: () => ended, onEnd, destroy: () => req.destroy() });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+  const openLive = (cookie, since) => new Promise((resolve, reject) => {
+    const req = http.request({
+      host: addr, port: s.port, path: `/api/live?since=${since}`, method: 'GET',
+      headers: { Host: `${addr}:${s.port}`, Cookie: cookie },
+    }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c.toString('utf8'); });
+      res.on('end', () => resolve({ status: res.statusCode, body }));
+    });
+    req.on('error', reject);
+    openSockets.push(req);
+    req.end();
+  });
+
+  try {
+    const pin1 = fs.readFileSync(path.join(s.dir, 'pin'), 'utf8').trim();
+    const cookie1 = await remoteLogin(pin1);
+    assert.ok(cookie1);
+
+    const localSse = await openStream('127.0.0.1', null);
+    const remoteSse1 = await openStream(addr, cookie1);
+    const snap1 = await (await fetch(`${s.base}/api/live`)).json();
+    const remoteLive1 = openLive(cookie1, snap1.seq);
+    await new Promise((r) => setTimeout(r, 100));
+
+    // Rotate PIN via loopback POST /api/pin under --lan (HOST=0.0.0.0).
+    const rot = await (await fetch(`${s.base}/api/pin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: '482913' }),
+    })).json();
+    assert.equal(rot.ok, true);
+
+    await Promise.race([remoteSse1.onEnd, new Promise((_, rej) => setTimeout(() => rej(new Error('remote SSE stayed open')), 3000))]);
+    const live1Res = await Promise.race([remoteLive1, new Promise((_, rej) => setTimeout(() => rej(new Error('remote /api/live stayed open')), 3000))]);
+    assert.equal(remoteSse1.isEnded(), true);
+    assert.equal(live1Res.status, 401);
+    assert.equal(localSse.isEnded(), false, 'local SSE must stay connected across PIN rotation');
+
+    // Now test on-disk PIN overwrite (simulating `my-station pin --new`).
+    const cookie2 = await remoteLogin('482913');
+    assert.ok(cookie2);
+    const remoteSse2 = await openStream(addr, cookie2);
+    const snap2 = await (await fetch(`${s.base}/api/live`)).json();
+    const remoteLive2 = openLive(cookie2, snap2.seq);
+    await new Promise((r) => setTimeout(r, 100));
+
+    fs.writeFileSync(path.join(s.dir, 'pin'), '739152');
+    await new Promise((r) => setTimeout(r, 2200)); // exceed 2s pinCache TTL
+    await fetch(`${s.base}/event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session_id: 'after-pin-rotate', hook_event_name: 'SessionStart', cwd: s.dir }),
+    });
+
+    await Promise.race([remoteSse2.onEnd, new Promise((_, rej) => setTimeout(() => rej(new Error('remote SSE stayed open after disk pin change')), 3000))]);
+    const live2Res = await Promise.race([remoteLive2, new Promise((_, rej) => setTimeout(() => rej(new Error('remote /api/live stayed open after disk pin change')), 3000))]);
+    assert.equal(remoteSse2.isEnded(), true);
+    assert.doesNotMatch(remoteSse2.getData(), /after-pin-rotate/, 'revoked remote SSE must not receive post-rotation events');
+    assert.equal(live2Res.status, 401);
+    assert.equal(localSse.isEnded(), false);
+    localSse.destroy();
+  } finally {
+    for (const req of openSockets) try { req.destroy(); } catch { /* gone */ }
+    await s.stop();
+  }
+});
