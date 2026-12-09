@@ -234,7 +234,9 @@ function ask() {
       try {
         const r = await fetch(`/api/live?since=${since}${TOKEN ? `&k=${encodeURIComponent(TOKEN)}` : ''}`, { cache: 'no-store', signal: stop.signal });
         if (r.status === 401) { location.reload(); return; }
+        if (!r.ok) throw new Error(r.status);
         const j = await r.json();
+        if (typeof j?.seq !== 'number' || !Array.isArray(j?.msgs)) throw new Error('bad live payload');
         fails = 0; setConn(true); since = j.seq;
         if (!replay.on) for (const d of j.msgs) applyMsg(d);
       } catch {

@@ -237,9 +237,11 @@ function ask() {
       try {
         const r = await fetch(q(`/api/live?since=${since}`), { cache: 'no-store' });
         if (r.status === 401) { location.reload(); return; }
+        if (!r.ok) throw new Error(r.status);
         const j = await r.json();
+        if (typeof j?.seq !== 'number' || !Array.isArray(j?.msgs)) throw new Error('bad live payload');
         fails = 0; S.live = true; since = j.seq;
-        for (const d of j.msgs || []) apply(d);
+        for (const d of j.msgs) apply(d);
         draw();
       } catch {
         S.live = false; draw();
