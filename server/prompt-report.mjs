@@ -27,6 +27,9 @@ export function report(prompts, { examples = 3 } = {}) {
   for (const kind of order) { const x = worst.filter((w) => w.h.id === kind).at(-1); if (x && picked.length < examples) picked.push(x); }
   return {
     n, clear, pct: n ? Math.round((clear / n) * 100) : null, convs: convs.size, by,
-    examples: picked.map(({ p, h }) => ({ t: p.t.length > 240 ? `${p.t.slice(0, 239)}…` : p.t, ph: p.ph || 0, hint: h.id, phrase: h.phrase || '', n: h.n || 0, at: p.at, title: p.title || '' })),
+    examples: picked.map(({ p, h }) => {
+      const t = String(p.t || '');
+      return { t: t.length > 240 ? `${t.slice(0, 239)}…` : t, ph: p.ph || 0, hint: h.id, phrase: h.phrase || '', n: h.n || 0, at: p.at, title: p.title || '' };
+    }),
   };
 }

@@ -24,3 +24,12 @@ test('a week of prompts: what is clear, what each habit cost, one example of eac
 test('nothing to judge: no percentage', () => {
   assert.deepEqual(report([p('ok'), p('/compact')]), { n: 0, clear: 0, pct: null, convs: 0, by: { photoBare: 0, dangling: 0, vague: 0, multi: 0, tooShort: 0 }, examples: [] });
 });
+
+test('screenshot-only prompts without text do not throw', () => {
+  const r = report([{ t: undefined, ph: 1, at: 10, sid: 's1' }, { t: null, ph: 2, at: 20, sid: 's2' }]);
+  assert.equal(r.n, 2);
+  assert.equal(r.by.photoBare, 2);
+  assert.equal(r.examples.length, 1);
+  assert.equal(r.examples[0].t, '');
+  assert.equal(r.examples[0].ph, 2);
+});
