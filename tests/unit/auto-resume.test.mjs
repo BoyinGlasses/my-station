@@ -67,3 +67,14 @@ test('no loop: at most 3 times in 10 minutes per conversation', () => {
   assert.equal(ar.resumeSession({ sid: SID }, 'b').reason, 'rateLimited');
   assert.match(logs[0], /skipped: 4 times within 10 min/);
 });
+
+test('prunes expired entries from history map', async () => {
+  const sid2 = '22345678-1234-1234-1234-123456789abc';
+  const ar = createAutoResume({ prefs: { get: () => undefined }, findClaude: () => ({ file: '/x/claude' }), spawn: () => ({ unref() {} }), delayMs: 60_000, windowMs: 25 });
+  ar.resumeSession({ sid: SID }, 'b');
+  assert.equal(ar.history.has(SID), true);
+  await wait(40);
+  ar.resumeSession({ sid: sid2 }, 'b');
+  assert.equal(ar.history.has(SID), false);
+  assert.equal(ar.history.has(sid2), true);
+});

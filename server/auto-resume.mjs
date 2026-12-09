@@ -18,9 +18,14 @@ export function createAutoResume({ findClaude, dirOfSlug, prefs, pinDir, spawn, 
   function resumeSession(s, to) {
     if (prefs?.get('autoResume') === false) return { ok: false, reason: 'disabled' };
     if (!s?.sid || !SID_RE.test(s.sid)) return { ok: false, reason: 'badSid' };
-    const now = Date.now(), h = history.get(s.sid) || { count: 0, firstAt: now };
+    const now = Date.now();
+    for (const [k, v] of history) if (now - v.firstAt > windowMs) history.delete(k);
+    const h = history.get(s.sid) || { count: 0, firstAt: now };
     if (now - h.firstAt > windowMs) { h.count = 0; h.firstAt = now; }
-    h.count++; history.set(s.sid, h);
+    h.count++;
+    history.delete(s.sid);
+    history.set(s.sid, h);
+    while (history.size > 500) history.delete(history.keys().next().value);
     if (h.count > maxAttempts) {
       log(`${new Date().toISOString()} auto-resume ${s.name || s.sid} skipped: ${h.count} times within ${Math.round(windowMs / 60e3)} min\n`);
       return { ok: false, reason: 'rateLimited', attempts: h.count };
