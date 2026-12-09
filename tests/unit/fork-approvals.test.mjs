@@ -29,7 +29,7 @@ async function freePort() {
   return p;
 }
 
-test('tasks.of isolates forked tasks from parent from.sid and only falls back when !from.fork && !t.sid', () => {
+test('tasks.of isolates forked tasks from parent from.sid and only falls back when !from.fork && !t.sid', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-tasks-fork-'));
   const script = path.join(dir, 'hold.mjs');
   fs.writeFileSync(script, 'setTimeout(() => {}, 10000);');
@@ -53,7 +53,12 @@ test('tasks.of isolates forked tasks from parent from.sid and only falls back wh
     assert.equal(tasks.of('direct-bound')?.id, direct.task.id);
     assert.equal(tasks.of('direct-orig'), null, 'once t.sid is bound, from.sid fallback stops');
   } finally {
+    const exiting = tasks.list().map((t) => {
+      const proc = tasks.get(t.id)?.proc;
+      return proc && proc.exitCode === null && proc.signalCode === null ? once(proc, 'close').catch(() => {}) : null;
+    }).filter(Boolean);
     for (const t of tasks.list()) tasks.stop(t.id);
+    await Promise.all(exiting);
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 });
