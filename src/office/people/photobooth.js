@@ -153,10 +153,11 @@ function finish(m) {
 // called off: the session ended, a replay began, the city went away: back at their place (the props off)
 function drop(m) {
   if (m.dead) return;
+  const stage = m.stage;
   finish(m); wear(m, null);
   const w = m.w;
   if (w.leaving) return;
-  if (w.street || w.offstage || w.liftRide || w.liftWait || ['booth', 'enter', 'out', 'wait'].includes(m.stage)) {
+  if (w.street || w.offstage || w.liftRide || w.liftWait || ['booth', 'enter', 'out', 'wait'].includes(stage)) {
     w.street = w.offstage = false; w.liftRide = w.liftWait = null; w.liftHold = false; w.path = []; w.phase = 'idle'; w.onArrive = null; w.after = null;
     const at = w.homeSpot(); w.pos.set(at.x, at.z); w.spot = at; w.face = w.faceTarget = at.face; w.pose = at.sit ? 'sit' : 'stand';
     resume(w, false);
