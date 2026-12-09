@@ -203,7 +203,7 @@ export function setup() {
     range = b.dataset.range; loading(); syncTabs(); load();
   });
   $('plan-burn').addEventListener('click', () => openBurn('today'));
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !drB.hidden) closeBurn(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !drB.hidden) { e.stopImmediatePropagation(); closeBurn(); } });
   document.addEventListener('visibilitychange', tick);
   // one drawer at a time: the Mac's or a session's opening closes this one; the plan card opening reads today's line
   const watch = new MutationObserver((recs) => {

@@ -157,7 +157,7 @@ export function setup() {
   const input = $('vault-q');
   input.addEventListener('keydown', (e) => e.stopPropagation());   // (the office's own keys don't fire while you type)
   input.addEventListener('input', () => { clearTimeout(typeT); typeT = setTimeout(() => { q = input.value.trim(); open = null; load(); }, 250); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !drV.hidden) { if (open) { open = null; load(); } else closeVault(); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !drV.hidden) { e.stopImmediatePropagation(); if (open) { open = null; load(); } else closeVault(); } });
   // one drawer at a time: the Mac's, a session's or the plan's opening closes this one
   const watch = new MutationObserver(() => { if (!drM.hidden || !drS.hidden || !drB.hidden) closeVault(); });
   for (const n of [drM, drS, drB]) watch.observe(n, { attributes: true, attributeFilter: ['hidden'] });
