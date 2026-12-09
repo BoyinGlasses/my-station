@@ -22,7 +22,7 @@ export function denyCard(m, redraw) {
   if (D.reason) box.append(el('small', 'zc-deny-why', tr('chat.deny.why', { reason: D.reason })));
   const acts = el('div', 'zc-deny-acts');
   if (held && !DEMO) {
-    const left = el('small', 'zc-deny-left'), tick = () => { const n = Math.max(0, Math.ceil((D.until - Date.now()) / 1000)); left.textContent = tr('chat.deny.wait', { n }); if (n > 0 && left.isConnected) setTimeout(tick, 1000); else if (!n) redraw?.(m); };
+    const left = el('small', 'zc-deny-left'), tick = (init = false) => { const n = Math.max(0, Math.ceil((D.until - Date.now()) / 1000)); left.textContent = tr('chat.deny.wait', { n }); if (n > 0 && (init || left.isConnected)) setTimeout(() => tick(false), 1000); else if (!n && left.isConnected) redraw?.(m); };
     const answer = (op) => async (e) => {
       e.stopPropagation();
       for (const b of acts.querySelectorAll('button')) b.disabled = true;
@@ -31,7 +31,7 @@ export function denyCard(m, redraw) {
     };
     const retry = el('button', 'zc-work-btn is-ok', tr('chat.deny.retry')), keep = el('button', 'zc-work-btn is-no', tr('chat.deny.keep'));
     retry.type = keep.type = 'button'; retry.addEventListener('click', answer('retry')); keep.addEventListener('click', answer('keep'));
-    acts.append(retry, keep); box.append(left); tick();
+    acts.append(retry, keep); box.append(left); tick(true);
   } else box.append(el('small', `zc-deny-note${D.state === 'retry' ? ' is-ok' : ''}`, D.state === 'retry' ? tr('chat.deny.retried') : D.retry === false ? tr('chat.deny.noRetry') : tr('chat.deny.kept')));
   const copy = el('button', 'zc-work-btn', tr('chat.deny.copy')); copy.type = 'button';
   copy.addEventListener('click', (e) => { e.stopPropagation(); navigator.clipboard?.writeText(D.cmd || '').then(() => toast(tr('chat.deny.copied'), 2500)).catch(() => {}); });
