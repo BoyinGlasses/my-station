@@ -24,7 +24,7 @@ const toks = (n) => (n >= 1e6 ? tr('burn.tokM', { n: num(n / 1e6, 1) }) : n >= 1
 export const modelName = (m) => { const x = /^claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?(?!\d)/.exec(m || ''); return x ? `${x[1][0].toUpperCase()}${x[1].slice(1)} ${x[2]}${x[3] ? `.${x[3]}` : ''}` : m || '?'; };
 const hiddenName = (n) => n === 'custom' || n === 'third-party' || n === 'custom_skill';
 // what a share of the cost is in the plan's week (≈: the week's use so far over what was counted since it began)
-const ofPlan = (d, dollars) => (d.plan && dollars > 0 ? d.plan.perUsd * dollars : null);
+const ofPlan = (d, dollars) => (d.plan?.perUsd > 0 && dollars > 0 ? d.plan.perUsd * dollars : null);
 
 /* ---------- colours: each model keeps its family's colour (never its rank), the sources their own ---------- */
 const FAMILY = [[/opus/, 1], [/sonnet/, 2], [/haiku/, 3], [/fable|mythos/, 4]];
