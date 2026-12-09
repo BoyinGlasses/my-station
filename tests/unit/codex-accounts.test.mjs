@@ -147,3 +147,29 @@ test('concurrent syncSeat and switchTo serialize without reverting seatId or cor
   assert.deepEqual(saved.tenure.map((x) => x.id), [a, b]);
   c.stop();
 });
+
+test('addCancel closes login child before removing temp dir and save leaves no tmp files', async () => {
+  const stubRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'office-codex-cancel-'));
+  const stubBin = path.join(stubRoot, 'hold-codex.mjs');
+  fs.writeFileSync(stubBin, [
+    "import fs from 'node:fs'; import path from 'node:path'; import readline from 'node:readline';",
+    "const fd = fs.openSync(path.join(process.env.CODEX_HOME, 'lock.bin'), 'w');",
+    "process.on('exit', () => { try { fs.closeSync(fd); } catch {} });",
+    "const rl = readline.createInterface({ input: process.stdin });",
+    "rl.on('line', (l) => { const m = JSON.parse(l); if (m.method === 'initialize') console.log(JSON.stringify({ id: m.id, result: {} })); else if (m.method === 'account/login/start') console.log(JSON.stringify({ id: m.id, result: { loginId: 'l1', authUrl: 'https://example.test/auth' } })); else if (m.method === 'account/login/cancel') console.log(JSON.stringify({ id: m.id, result: {} })); });",
+  ].join('\n'));
+  const { c, root } = setup('a@example.com', { bin: () => stubBin, isOffline: () => true });
+  try {
+    await c.syncSeat();
+    c.addStart();
+    assert.ok(await until(() => Boolean(c.out().login?.url), 3000));
+    c.addCancel();
+    assert.ok(await until(() => c.out().login?.state === 'cancelled', 3000));
+    const officeDir = path.join(root, 'office');
+    assert.ok(await until(() => !fs.readdirSync(officeDir).some((n) => n.startsWith('_login-')), 3000));
+    assert.equal(fs.readdirSync(officeDir).filter((n) => n.endsWith('.tmp')).length, 0);
+  } finally {
+    c.stop();
+    fs.rmSync(stubRoot, { recursive: true, force: true });
+  }
+});

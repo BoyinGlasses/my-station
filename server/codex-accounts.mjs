@@ -68,7 +68,17 @@ export function createCodexAccounts({ dir, seat, bin, procs = async () => [], op
    *  account sat in the seat since when (a codex started at t uses the one there at t) */
   let st = { list: [], order: [], auto: false, tenure: [] };
   try { st = { ...st, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch { /* none yet */ }
-  const save = () => { try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(FILE, JSON.stringify(st), { mode: 0o600 }); } catch { /* read-only data */ } };
+  let saveSeq = 0;
+  const save = () => {
+    const tmp = `${FILE}.${process.pid}.${++saveSeq}.tmp`;
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(tmp, JSON.stringify(st), { mode: 0o600 });
+      fs.renameSync(tmp, FILE);
+    } catch {
+      try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
+    }
+  };
   const home = (id) => path.join(dir, id);
   const find = (id) => st.list.find((a) => a.id === id);
   const seatFile = () => path.join(seat(), 'auth.json');
@@ -286,16 +296,16 @@ export function createCodexAccounts({ dir, seat, bin, procs = async () => [], op
     if (login?.state !== 'waiting') return;
     if (login.loginId) login.conn?.request('account/login/cancel', { loginId: login.loginId }, 300).catch(() => {});
     const L = login;
-    setTimeout(() => {
+    setTimeout(async () => {
       if (L.state === 'waiting') {
         L.state = 'cancelled'; clearTimeout(L.timer);
         const pid = L.conn?.child?.pid;
-        L.conn?.close();
+        await L.conn?.close().catch(() => {});
         if (pid) mine.delete(pid);
-        fsp.rm(L.tmp, { recursive: true, force: true }).catch(() => {});
+        await fsp.rm(L.tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }).catch(() => {});
         onChange();
       }
-    }, 300);
+    }, 300).unref?.();
   }
   const loginOut = () => (login ? { state: login.state, url: login.url || '', note: login.note || '', name: login.name || '' } : null);
 
