@@ -43,7 +43,10 @@ function stopSong() {
   if (!mix) return;
   const m = mix; mix = null;
   try { m.out.gain.setTargetAtTime(0, m.ac.currentTime, 0.05); } catch { /* closed */ }
-  setTimeout(() => { try { m.out.disconnect(); m.lfo.stop(); } catch { /* gone */ } }, 500);
+  setTimeout(() => {
+    try { m.lfo.stop(); } catch { /* gone */ }
+    for (const n of [m.lfo, m.lg, m.voice, m.dl, m.fb, m.wet, m.out]) { try { n.disconnect(); } catch { /* gone */ } }
+  }, 500);
 }
 function playSong(i, tn) {
   stopSong();
@@ -72,7 +75,7 @@ function playSong(i, tn) {
     for (const k of [0, 2]) note(out, t + k * B, B * 1.4, song.base - 12 + c[0], 'triangle', 0.12, 0.01, 0.15, false);
     for (let k = 0; k < 4; k++) { if (k % 2 === 0) kick(t + k * B); hat(t + k * B + B / 2); }
   }
-  mix = { ac: AC, out, lfo };
+  mix = { ac: AC, out, lfo, lg, voice, dl, fb, wet };
 }
 
 /* ---------- a session ---------- */
