@@ -275,3 +275,56 @@ test('openUrl validates URLs, uses rundll32 on win32 without cmd.exe, and surviv
     }
   }
 });
+
+test('hooks/send.mjs uses node:http without undici headersTimeout and honors explicit timeout/status', { timeout: 15_000 }, async () => {
+  const src = fs.readFileSync(new URL('../../hooks/send.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /\bfetch\s*\(/, 'hooks/send.mjs must not use undici fetch()');
+  assert.match(src, /http\.request\(/);
+  assert.match(src, /timeout:\s*0/);
+
+  let seenWait = '';
+  const srv = http.createServer((req, res) => {
+    seenWait = String(req.headers['x-office-wait'] || '');
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      if (req.url === '/ok') {
+        setTimeout(() => { res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"allow":true}'); }, 40);
+      } else if (req.url === '/err') {
+        res.writeHead(500).end('nope');
+      } else if (req.url === '/hang') {
+        // Hold without headers until client times out
+      }
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const port = srv.address().port;
+  const runSend = (urlPath, args = []) => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['hooks/send.mjs', `http://127.0.0.1:${port}${urlPath}`, ...args], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    let out = '', err = '';
+    child.stdout.on('data', (c) => { out += c; });
+    child.stderr.on('data', (c) => { err += c; });
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, out, err }));
+    child.stdin.end('{"session_id":"s1"}');
+  });
+  try {
+    const ok = await runSend('/ok', ['--wait', '600']);
+    assert.equal(ok.code, 0);
+    assert.equal(ok.out, '{"allow":true}');
+    assert.equal(seenWait, '600');
+
+    const fail = await runSend('/err', ['--wait', '5']);
+    assert.equal(fail.code, 0);
+    assert.equal(fail.out, '');
+
+    const t0 = Date.now();
+    const hung = await runSend('/hang', ['--wait', '0.2']);
+    assert.equal(hung.code, 0);
+    assert.equal(hung.out, '');
+    assert.ok(Date.now() - t0 < 3000, 'explicit timeout must abort hung request promptly');
+  } finally {
+    srv.closeAllConnections?.();
+    await new Promise((r) => srv.close(r));
+  }
+});
