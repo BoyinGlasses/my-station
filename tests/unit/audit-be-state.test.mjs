@@ -1,0 +1,56 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+test('git.pollCi preserves CI and release state when pollNow replaces repo entry concurrently', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'station-git-race-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repo = path.join(root, 'repo');
+  fs.mkdirSync(repo);
+  execFileSync('git', ['init', '-b', 'main'], { cwd: repo, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repo, stdio: 'ignore' });
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repo, stdio: 'ignore' });
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'v1');
+  execFileSync('git', ['add', 'a.txt'], { cwd: repo, stdio: 'ignore' });
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: repo, stdio: 'ignore' });
+
+  const fakeGh = path.join(root, 'fake-gh.mjs');
+  fs.writeFileSync(fakeGh, [
+    'const args = process.argv.slice(2);',
+    'setTimeout(() => {',
+    "  if (args[0] === 'run') console.log(JSON.stringify([{ status: 'completed', conclusion: 'failure', workflowName: 'CI', url: 'https://ci.test/1', event: 'push' }]));",
+    "  else if (args[0] === 'release') console.log(JSON.stringify([{ tagName: 'v1.0.0', isDraft: false }]));",
+    "  else console.log('[]');",
+    '}, 180);',
+  ].join('\n'));
+
+  const prevGh = process.env.GH_PATH;
+  const prevCi = process.env.STATION_CI;
+  process.env.GH_PATH = fakeGh;
+  process.env.STATION_CI = '1';
+  t.after(() => {
+    if (prevGh === undefined) delete process.env.GH_PATH; else process.env.GH_PATH = prevGh;
+    if (prevCi === undefined) delete process.env.STATION_CI; else process.env.STATION_CI = prevCi;
+  });
+
+  const { createGit } = await import(`../../server/git.mjs?race=${Date.now()}`);
+  const ciAlerts = [];
+  const g = createGit({ onRepo: () => {}, onCommit: () => {}, onPush: () => {}, onCi: (r, was) => ciAlerts.push([r.ci, was]) });
+  await g.poll([repo]);
+  // Overlap pollCi with pollNow replacing the repo object in `repos`
+  const ciJob = g.pollCi();
+  await new Promise((r) => setTimeout(r, 40));
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'v2');
+  await g.poll([repo]);
+  await ciJob;
+
+  assert.equal(g.repoOf(repo)?.ci, 'red');
+  assert.equal(g.repoOf(repo)?.ghRelease, 'v1.0.0');
+  assert.equal(ciAlerts.length, 1);
+  // A second pollCi must not re-fire the alert because live entry kept `ci: 'red'`
+  await g.pollCi();
+  assert.equal(ciAlerts.length, 1);
+});

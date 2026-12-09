@@ -57,9 +57,11 @@ export function createGit({ onRepo, onCommit, onPush, onCi, onRelease = () => {}
     for (const cwd of new Set(cwds)) { const r = await rootOf(cwd); if (r) live.add(r); }
     for (const root of live) {
       const now = await read(root); if (!now) continue;
-      const was = repos.get(root), cur = { ...(was || { ci: null, ciName: '', ciUrl: '' }), ...now, root, name: path.basename(root) };
       // its birthday, once: the oldest root commit's date (the office's monthly party, people/hr.js)
-      if (cur.born === undefined) cur.born = (((await run('git', ['log', '--max-parents=0', '--reverse', '--format=%as'], root)) || '').trim().split('\n')[0]) || null;
+      const born = repos.get(root)?.born !== undefined
+        ? repos.get(root).born
+        : (((await run('git', ['log', '--max-parents=0', '--reverse', '--format=%as'], root)) || '').trim().split('\n')[0]) || null;
+      const was = repos.get(root), cur = { ...(was || { ci: null, ciName: '', ciUrl: '' }), ...now, root, name: path.basename(root), born };
       repos.set(root, cur);
       if (was?.head && now.head && now.head !== was.head) {
         const subject = ((await run('git', ['log', '-1', '--pretty=%s'], root)) || '').trim();
@@ -83,14 +85,18 @@ export function createGit({ onRepo, onCommit, onPush, onCi, onRelease = () => {}
       const last = runs.find((x) => x.event === 'push' || x.event === 'pull_request') || runs[0];
       const state = !last ? null : last.status !== 'completed' ? 'running' : last.conclusion === 'success' ? 'green'
         : ['failure', 'timed_out', 'startup_failure'].includes(last.conclusion) ? 'red' : null;
-      const was = r.ci;
-      Object.assign(r, { ci: state, ciName: last?.workflowName || '', ciUrl: last?.url || '' });
-      if (was !== state) { onRepo(r); if (state === 'red' || (was === 'red' && state === 'green')) onCi(r, was); }
+      const live1 = repos.get(r.root);
+      if (!live1) continue;
+      const was = live1.ci;
+      Object.assign(live1, { ci: state, ciName: last?.workflowName || '', ciUrl: last?.url || '' });
+      if (was !== state) { onRepo(live1); if (state === 'red' || (was === 'red' && state === 'green')) onCi(live1, was); }
       // a release published on GitHub (its tag may not be here yet): the newest one, once it is newer than the last seen
       const rel = await runGh(['release', 'list', '--limit', '5', '--json', 'tagName,isDraft'], r.root, 15000);
+      const live2 = repos.get(r.root);
+      if (!live2) continue;
       let tag = ''; try { tag = JSON.parse(rel || '[]').find((x) => !x.isDraft)?.tagName || ''; } catch { /* not JSON */ }   // (a draft is not out yet)
-      if (r.ghRelease !== undefined && tag && tag !== r.ghRelease) released(r, tag);
-      if (rel != null) r.ghRelease = tag;
+      if (live2.ghRelease !== undefined && tag && tag !== live2.ghRelease) released(live2, tag);
+      if (rel != null) live2.ghRelease = tag;
     }
   }
   // each tag once, whichever way it was seen first (the local tag, the GitHub release)
