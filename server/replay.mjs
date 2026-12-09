@@ -52,6 +52,7 @@ export function createReplay({ dataDir, today, snapshot }) {
       for await (const line of rl) {
         if (!line) continue;
         let x; try { x = JSON.parse(line); } catch { continue; }
+        if (!x?.m || typeof x.m !== 'object') continue;
         if (x.t > to) break;
         if (x.t <= from && x.m.k === 'snap') items = [];
         items.push(x);

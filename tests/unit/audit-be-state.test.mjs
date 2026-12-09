@@ -82,3 +82,20 @@ test('translate avoids Object.prototype lookup, guards non-object cache, and flu
   assert.equal(saved['hello world'], 'xin chao');
   assert.equal(fs.readdirSync(nestedDir).filter((n) => n.endsWith('.tmp')).length, 0);
 });
+
+test('replay.range skips malformed JSON lines lacking m object without truncating later events', async (t) => {
+  const { createReplay } = await import('../../server/replay.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'station-replay-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const rp = createReplay({ dataDir: root, today: () => '2026-10-30', snapshot: () => ({ k: 'snap', sessions: [] }) });
+  fs.writeFileSync(path.join(rp.dir, '2026-10-30.jsonl'), [
+    JSON.stringify({ t: 1000, m: { k: 'ev', e: { id: 1 } } }),
+    'null',
+    '{}',
+    JSON.stringify({ t: 1500, m: null }),
+    JSON.stringify({ t: 2000, m: { k: 'ev', e: { id: 2 } } }),
+  ].join('\n') + '\n');
+  const res = await rp.range('2026-10-30', 1000, 3000);
+  assert.equal(res.truncated, false);
+  assert.deepEqual(res.items.map((x) => x.m.e.id), [1, 2]);
+});
