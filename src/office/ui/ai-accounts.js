@@ -7,6 +7,7 @@ import { icon } from './icons.js';
 import { toast } from './activity.js';
 import { liveWindows, resetText } from './mac-drawer.js';
 import { t as tr } from '../../i18n/index.js';
+import { safeHttpUrl } from '../../shared/safe-url.js';
 
 const post = (url, body = {}) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => ({ ok: false }));
 const level = (pct) => (pct >= 95 ? 'critical' : pct >= 80 ? 'warn' : 'normal');
@@ -115,9 +116,10 @@ function codexAdd(L) {
   if (L.state === 'waiting') {
     card.append(el('b', null, tr('ai.codex.add')));
     const lead = el('div', 'pa-browser'); lead.append(icon('globe'), el('p', null, tr('ai.codex.browser')));
-    const links = el('div', 'pa-links'), open = btn(tr('mac.add.reopen'), 'btn--confirm', () => { if (L.url) window.open(L.url, '_blank', 'noopener'); });
-    open.disabled = !L.url; links.append(open);
-    if (L.url) links.append(btn(tr('mac.add.copyLink'), '', (e) => navigator.clipboard?.writeText(L.url).then(() => { e.target.textContent = tr('mac.add.copied'); }).catch(() => {})));
+    const url = safeHttpUrl(L.url);
+    const links = el('div', 'pa-links'), open = btn(tr('mac.add.reopen'), 'btn--confirm', () => { if (url) window.open(url, '_blank', 'noopener,noreferrer'); });
+    open.disabled = !url; links.append(open);
+    if (url) links.append(btn(tr('mac.add.copyLink'), '', (e) => navigator.clipboard?.writeText(url).then(() => { e.target.textContent = tr('mac.add.copied'); }).catch(() => {})));
     const wait = el('div', 'pa-wait'); wait.append(el('i', 'pa-spin'), el('span', null, tr('mac.add.waiting')));
     const acts = el('div', 'pa-acts'); acts.append(btn(tr('mac.add.cancel'), '', async () => { await post('/api/ai/codex/cancel'); close(); }));
     card.append(lead, links, el('p', 'pa-hint', tr('ai.codex.hint')), wait, acts);

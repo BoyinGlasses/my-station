@@ -12,6 +12,7 @@ import { icon } from './icons.js';
 import { strandedSection, strandedHolding } from './stranded.js';
 import { t as tr, num, locale } from '../../i18n/index.js';
 import { verdictKey } from '../../shared/mac-verdict.js';
+import { safeHttpUrl } from '../../shared/safe-url.js';
 export { verdictKey };
 
 export let macSnap = null;
@@ -327,9 +328,10 @@ function renderAdd() {
       card.append(acts);
     } else {
       const lead = el('div', 'pa-browser'); lead.append(icon('globe'), el('p', null, tr('mac.add.browserOpened')));
-      const links = el('div', 'pa-links'), open = addButton(tr('mac.add.reopen'), 'btn--confirm', () => { if (L.url) window.open(L.url, '_blank', 'noopener'); });
-      open.disabled = !L.url; links.append(open);
-      if (L.url) links.append(copyButton(L.url, tr('mac.add.copyLink')));
+      const url = safeHttpUrl(L.url);
+      const links = el('div', 'pa-links'), open = addButton(tr('mac.add.reopen'), 'btn--confirm', () => { if (url) window.open(url, '_blank', 'noopener,noreferrer'); });
+      open.disabled = !url; links.append(open);
+      if (url) links.append(copyButton(url, tr('mac.add.copyLink')));
       const code = el('details', 'pa-code-ask'), f = el('form', 'pa-form pa-row'), inp = el('input'); inp.placeholder = tr('mac.add.codePh'); inp.autocomplete = 'off';
       f.append(inp, addButton(tr('mac.add.send'), '', null, 'submit'));
       f.addEventListener('submit', (e) => { e.preventDefault(); if (inp.value.trim()) { post('/api/accounts/code', { name: d.name, code: inp.value.trim() }); inp.value = ''; inp.placeholder = tr('mac.add.codeSent'); } });
