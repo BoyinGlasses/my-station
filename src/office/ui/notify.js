@@ -11,6 +11,7 @@ const supported = () => !STATIC && window.isSecureContext && 'serviceWorker' in 
 const iOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const worker = () => navigator.serviceWorker.register('/sw.js');
+const getSub = () => worker().then((r) => r.pushManager.getSubscription()).catch(() => null);
 const b64key = (s) => { const raw = atob(s.replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
 
 /** 'on' | 'off' | 'install' (an iPhone: add it to the home screen first) | 'blocked' (said no to the browser) | 'none' (not here) */
@@ -18,7 +19,7 @@ export async function pushState() {
   if (!STATIC && iOS() && !standalone() && window.isSecureContext) return 'install';
   if (!supported()) return 'none';
   if (Notification.permission === 'denied') return 'blocked';
-  const sub = await (await worker()).pushManager.getSubscription().catch(() => null);
+  const sub = await getSub();
   if (!sub) return 'off';
   const r = await fetch(api({ endpoint: sub.endpoint })).then((x) => x.json()).catch(() => null);
   return r?.on ? 'on' : 'off';
@@ -44,13 +45,13 @@ export async function pushOn() {
   return r?.ok ? { ok: true } : fail('server', r ? JSON.stringify(r).slice(0, 80) : 'unreachable');
 }
 export async function pushOff() {
-  const sub = supported() && await (await worker()).pushManager.getSubscription().catch(() => null);
+  const sub = supported() && await getSub();
   if (sub) { await post({ op: 'remove', endpoint: sub.endpoint }); await sub.unsubscribe().catch(() => {}); }
   return true;
 }
 /** One to this phone (or, from the Mac, to every phone): whether it went. */
 export async function pushTest() {
-  const sub = supported() && await (await worker()).pushManager.getSubscription().catch(() => null);
+  const sub = supported() && await getSub();
   return !!(await post({ op: 'test', endpoint: sub?.endpoint || '' }))?.ok;
 }
 
