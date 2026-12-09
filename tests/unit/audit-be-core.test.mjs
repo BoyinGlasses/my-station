@@ -246,3 +246,32 @@ test('PIN rotation disconnects remote /stream and /api/live under --lan and on-d
     await s.stop();
   }
 });
+
+test('openUrl validates URLs, uses rundll32 on win32 without cmd.exe, and survives missing opener binary', { timeout: 15_000 }, async () => {
+  const src = fs.readFileSync(new URL('../../server/index.mjs', import.meta.url), 'utf8');
+  const m = /function openUrl\(u\)\s*\{([\s\S]*?)^\}/m.exec(src);
+  assert.ok(m, 'openUrl exists');
+  assert.match(m[1], /new URL\(/);
+  assert.match(m[1], /\[\\r\\n\]/);
+  assert.match(m[1], /rundll32\.exe/);
+  assert.match(m[1], /FileProtocolHandler/);
+  assert.doesNotMatch(m[1], /'cmd'/);
+  assert.match(m[1], /\.on\('error'/);
+
+  // On POSIX, empty PATH guarantees opener spawn emits ENOENT without opening a browser; server must stay alive.
+  if (process.platform !== 'win32') {
+    const s = await startServer({ extraEnv: { STATION_OPEN_URL: '1', PATH: '' } });
+    try {
+      const r = await fetch(`${s.base}/api/panel/open`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ what: '2d' }),
+      });
+      assert.equal(r.status, 200);
+      await new Promise((r2) => setTimeout(r2, 150));
+      assert.equal((await fetch(`${s.base}/health`)).status, 200);
+    } finally {
+      await s.stop();
+    }
+  }
+});

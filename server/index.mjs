@@ -861,9 +861,19 @@ let aiTimer = null;
 const aiSoon = () => { clearTimeout(aiTimer); aiTimer = setTimeout(() => broadcast({ k: 'ai', ai: aiOut() }), 250); };
 const aiName = (a) => (a ? a.label || String(a.email || '').split('@')[0] || a.name || a.id : '');
 function openUrl(u) {
-  if (!/^https?:\/\//.test(u) || envOf('OPEN_URL') === '0') return;   // (0: the tests, which never open a browser)
-  const [cmd, args] = process.platform === 'darwin' ? ['open', [u]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', u.replace(/&/g, '^&')]] : ['xdg-open', [u]];
-  try { spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true }).unref(); } catch { /* the card has the link */ }
+  if (typeof u !== 'string' || /[\r\n]/.test(u) || envOf('OPEN_URL') === '0') return;   // (0: the tests, which never open a browser)
+  let parsed;
+  try { parsed = new URL(u); } catch { return; }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
+  const href = parsed.href;
+  const [cmd, args] = process.platform === 'darwin' ? ['open', [href]]
+    : process.platform === 'win32' ? ['rundll32.exe', ['url.dll,FileProtocolHandler', href]]
+      : ['xdg-open', [href]];
+  try {
+    const child = spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true });
+    child.on('error', () => {});
+    child.unref();
+  } catch { /* the card has the link */ }
 }
 // the processes' command lines, cheaply (OS.processes() also measures memory: a second of CPU on a Mac)
 async function procArgs() {
