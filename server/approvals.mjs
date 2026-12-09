@@ -118,6 +118,22 @@ export function createApprovals({
     if (s && s.status === 'wait' && ![...pending.values()].some((x) => x.sess === s.id)) { s.status = 'work'; broadcast({ k: 'sess', s: pub(s) }); }
   }
 
+  function onHookClose(id, entry) {
+    if (pending.get(id) !== entry) return;
+    noteBack(entry, 'hook');
+    pending.delete(id);
+    clearTimeout(entry.timer);
+    broadcast({ k: 'permDone', id });
+    if (entry.task && ![...pending.values()].some((x) => x.task === entry.task)) {
+      const card = cards.get(entry.task);
+      if (card) { card.wait = null; chat.setWork(card.id, { state: 'work', ask: null, perm: null }); }
+    }
+    const s = entry.sess && [...sessions.values()].find((x) => x.id === entry.sess);
+    if (s && s.status === 'wait' && ![...pending.values()].some((x) => x.sess === s.id)) {
+      s.status = 'work'; broadcast({ k: 'sess', s: pub(s) });
+    }
+  }
+
   function permDecision(p, choice) {
     if (choice === 'deny') return { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: tr('server.perm.denied') } } };
     const decision = { behavior: 'allow' };
@@ -208,11 +224,13 @@ export function createApprovals({
     const headless = !!run && run.mode === 'print';
     const ours = !!run && push.count() > 0 && !!prefs.get('phoneApprove');
     const plan = long || headless ? { ms: headless ? Math.min(TASK_HOLD_MS, limit) : 0, by: null } : await holdNow(limit), hold = plan.ms, forPhone = plan.by === 'phone';
+    if (res.destroyed || res.writableEnded) return;
     if (!p || !p.session_id || ASK_TOOLS.has(p.tool_name) || (!hold && !ours && !long && !headless)) { res.writeHead(200).end(''); return; }
     const sid = agent === 'codex' ? `codex:${p.session_id}` : p.session_id;
     let s = sessionOf(sid, run); if (!s) { await scanSessions(); s = sessionOf(sid, run); }
     const tool = normalizeTool(agent, p.tool_name, p.tool_input);
     const c = await classifyVi(tool.name, tool.input);
+    if (res.destroyed || res.writableEnded) return;
     const suggestion = agent === 'claude' && Array.isArray(p.permission_suggestions) ? p.permission_suggestions.find((x) => x && x.type === 'addRules' && x.behavior === 'allow') || null : null;
     const id = crypto.randomUUID(), now = Date.now();
     const holdDur = headless ? Math.min(TASK_HOLD_MS, limit) : (hold || HOLD_MS);
@@ -224,16 +242,16 @@ export function createApprovals({
     };
     if (!long) entry.timer = setTimeout(() => (headless ? giveBack(id, 'timeout') : keepForPhone(id, 'timeout')), holdDur);
     pending.set(id, entry);
-    res.on('close', () => { if (pending.get(id) === entry) { noteBack(entry, 'hook'); pending.delete(id); clearTimeout(entry.timer); broadcast({ k: 'permDone', id }); } });
+    res.on('close', () => onHookClose(id, entry));
     if (s && s.status !== 'wait') { s.status = 'wait'; broadcast({ k: 'sess', s: pub(s) }); }
     broadcast({ k: 'perm', p: permPub(entry) });
     if (forPhone) { phonePush(entry, entry.pushText); watchBack(); }
     else if (ours || ((long || headless) && prefs.get('phoneApprove'))) pushOut({ title: tr('server.push.permTitle', { name: entry.name }), body: clip(`${c.label}: ${oneLine(entry.detail)}`, 180), tag: `perm-${id}`, url: '/', urgent: true });
-    const card = run && cards.get(run.id);
+    const owner = lh.task || run;
+    const card = owner && cards.get(owner.id);
     if (card) {
       card.wait = clip(`${c.label}: ${oneLine(entry.detail)}`, 120);
       chat.setWork(card.id, { state: 'wait', ask: card.wait, perm: id, risky: !!(entry.risky || dangerKey(entry)), steps: card.steps, n: card.n });
-      res.on('close', () => { if (cards.get(run.id) === card) { card.wait = null; chat.setWork(card.id, { state: 'work', ask: null, perm: null }); } });
     }
   }
 
@@ -263,8 +281,10 @@ export function createApprovals({
     const run = p?.session_id ? tasks.list().find((t) => (t.from?.agent || 'claude') === 'claude' && (t.sid === p.session_id || (!t.from?.fork && !t.sid && t.from?.sid === p.session_id))) : null;
     const headless = !!run && run.mode === 'print';
     const plan = long || headless ? { ms: headless ? Math.min(TASK_HOLD_MS, limit) : 0, by: null } : await holdNow(limit), hold = plan.ms, forPhone = plan.by === 'phone';
+    if (res.destroyed || res.writableEnded) return;
     if (!p || !p.session_id || !ASK_TOOLS.has(p.tool_name) || (!hold && !long && !headless)) { res.writeHead(200).end(''); return; }
     let s = sessionOf(p.session_id, run); if (!s) { await scanSessions(); s = sessionOf(p.session_id, run); }
+    if (res.destroyed || res.writableEnded) return;
     const i = p.tool_input || {}, id = crypto.randomUUID(), now = Date.now(), txt = (v, n) => clip(redact(oneLine(v)), n);
     const holdDur = headless ? Math.min(TASK_HOLD_MS, limit) : hold;
     const entry = {
@@ -287,7 +307,7 @@ export function createApprovals({
     entry.pushText = entry.detail;
     if (!long) entry.timer = setTimeout(() => (headless ? giveBack(id, 'timeout') : keepForPhone(id, 'timeout')), holdDur);
     pending.set(id, entry);
-    res.on('close', () => { if (pending.get(id) === entry) { noteBack(entry, 'hook'); pending.delete(id); clearTimeout(entry.timer); broadcast({ k: 'permDone', id }); } });
+    res.on('close', () => onHookClose(id, entry));
     if (s && s.status !== 'wait') { s.status = 'wait'; broadcast({ k: 'sess', s: pub(s) }); }
     broadcast({ k: 'perm', p: permPub(entry) });
     if (forPhone) { phonePush(entry, entry.pushText); watchBack(); }
@@ -296,7 +316,6 @@ export function createApprovals({
     if (card) {
       card.wait = clip(`${entry.label}: ${oneLine(entry.detail)}`, 120);
       chat.setWork(card.id, { state: 'wait', ask: card.wait, perm: null, steps: card.steps, n: card.n });
-      res.on('close', () => { if (cards.get(owner.id) === card) { card.wait = null; chat.setWork(card.id, { state: 'work', ask: null, perm: null }); } });
     }
     if (!forPhone && (owner || headless) && prefs.get('phoneApprove')) {
       pushOut({ title: tr(entry.kind === 'ask' ? 'server.push.askTitle' : 'server.push.planTitle', { name: entry.name }), body: clip(oneLine(entry.detail), 180), tag: `perm-${id}`, url: '/', urgent: true });

@@ -114,3 +114,125 @@ test('approvals computes risky on unclipped >400-char commands and MCP payloads 
     for (const pid of [...approvals.pending.keys()]) approvals.settlePerm(pid);
   }
 });
+
+test('onPermission and onQuestion skip inserting zombie pending entries when res closes during await', async () => {
+  const bgTask = { id: 'bg1', agent: 'claude', mode: 'bg', sid: 's-bg', from: { agent: 'claude' } };
+  const sess = { id: 'sess-1', sid: 's-bg', name: 'bg', status: 'work' };
+  const sessions = new Map([['s-bg', sess]]);
+  const card = { id: 'card-1', steps: [], n: 0, wait: null };
+  const cards = new Map([['bg1', card]]);
+  const workUpdates = [];
+  const broadcasts = [];
+  let releaseScan;
+  const approvals = createApprovals({
+    prefs: { get: () => false },
+    push: { count: () => 0, notify: async () => {} },
+    tasks: { of: (sid) => (sid === 's-bg' ? bgTask : null), list: () => [bgTask] },
+    cards,
+    chat: { setWork: (id, patch) => workUpdates.push({ id, ...patch }), denyCard: () => null, setDeny: () => {} },
+    sessions,
+    bySid: () => null,
+    scanSessions: () => new Promise((r) => { releaseScan = r; }),
+    pub: (s) => ({ ...s }),
+    broadcast: (m) => broadcasts.push(m),
+    classifyVi: async (name) => ({ type: 'bash', label: name }),
+    normalizeTool,
+    undo: { reject: () => {} },
+    undoTools: new Set(),
+    fileOf: () => '',
+    loopLabel: () => '',
+    actionLog: path.join(os.tmpdir(), 'station-approvals-test.log'),
+    tr: (k) => k,
+    idleSeconds: () => Infinity,
+  });
+
+  const makeRes = () => {
+    const out = { body: null, destroyed: false, writableEnded: false, listeners: {} };
+    out.writeHead = () => out;
+    out.end = (b = '') => { out.body = b; out.writableEnded = true; };
+    out.on = (ev, fn) => { (out.listeners[ev] ||= []).push(fn); };
+    return out;
+  };
+
+  const r1 = makeRes();
+  const p1 = approvals.onPermission({ agent: 'claude', session_id: 's-bg', tool_name: 'Bash', tool_input: { command: 'echo 1' } }, r1, true);
+  await new Promise((r) => setTimeout(r, 10));
+  r1.destroyed = true;
+  releaseScan();
+  await p1;
+  assert.equal(approvals.pending.size, 0, 'destroyed res must not leak long pending permission');
+  assert.equal(sess.status, 'work');
+  assert.equal(workUpdates.length, 0);
+
+  const r2 = makeRes();
+  const p2 = approvals.onQuestion({ session_id: 's-bg', tool_name: 'ExitPlanMode', tool_input: { plan: 'step 1' } }, r2, true);
+  await new Promise((r) => setTimeout(r, 10));
+  r2.writableEnded = true;
+  releaseScan();
+  await p2;
+  assert.equal(approvals.pending.size, 0, 'ended res must not leak long pending question');
+  assert.equal(broadcasts.filter((m) => m.k === 'perm').length, 0);
+});
+
+test('res close keeps card and session waiting while another approval is pending and clears both when last closes', async () => {
+  const runTask = { id: 't1', agent: 'claude', mode: 'print', sid: 's-dual', from: { agent: 'claude' } };
+  const sess = { id: 'sess-dual', sid: 's-dual', name: 'dual', status: 'work' };
+  const sessions = new Map([['s-dual', sess]]);
+  const card = { id: 'card-dual', steps: [], n: 0, wait: null };
+  const cards = new Map([['t1', card]]);
+  const workUpdates = [];
+  const approvals = createApprovals({
+    prefs: { get: () => false },
+    push: { count: () => 0, notify: async () => {} },
+    tasks: { of: () => null, list: () => [runTask] },
+    cards,
+    chat: { setWork: (id, patch) => workUpdates.push({ id, ...patch }), denyCard: () => null, setDeny: () => {} },
+    sessions,
+    bySid: (sid) => (sid === 's-dual' ? sess : null),
+    scanSessions: async () => {},
+    pub: (s) => ({ ...s }),
+    broadcast: () => {},
+    classifyVi: async (name) => ({ type: 'bash', label: name }),
+    normalizeTool,
+    undo: { reject: () => {} },
+    undoTools: new Set(),
+    fileOf: () => '',
+    loopLabel: () => '',
+    actionLog: path.join(os.tmpdir(), 'station-approvals-test.log'),
+    tr: (k) => k,
+    idleSeconds: () => Infinity,
+  });
+
+  const makeRes = () => {
+    const out = { body: null, destroyed: false, writableEnded: false, listeners: {} };
+    out.writeHead = () => out;
+    out.end = (b = '') => { out.body = b; out.writableEnded = true; };
+    out.on = (ev, fn) => { (out.listeners[ev] ||= []).push(fn); };
+    out.emitClose = () => { out.destroyed = true; for (const fn of out.listeners.close || []) fn(); };
+    return out;
+  };
+
+  const res1 = makeRes(), res2 = makeRes();
+  try {
+    await approvals.onPermission({ agent: 'claude', session_id: 's-dual', tool_name: 'Bash', tool_input: { command: 'ls' } }, res1, false, 600_000);
+    await approvals.onQuestion({ session_id: 's-dual', tool_name: 'ExitPlanMode', tool_input: { plan: 'my plan' } }, res2, false, 600_000);
+    assert.equal(approvals.pending.size, 2);
+    assert.equal(sess.status, 'wait');
+    const beforeClose = workUpdates.length;
+
+    // Closing the first hook must NOT clear session status or reset card while res2 is still pending.
+    res1.emitClose();
+    assert.equal(approvals.pending.size, 1);
+    assert.equal(sess.status, 'wait', 'session must remain wait while second approval is pending');
+    assert.equal(workUpdates.slice(beforeClose).some((u) => u.state === 'work'), false, 'card must not reset to work while second approval is pending');
+
+    // Closing the second (last) hook must clear both card and session status back to work.
+    res2.emitClose();
+    assert.equal(approvals.pending.size, 0);
+    assert.equal(sess.status, 'work', 'session status must clear from wait when last approval closes');
+    assert.equal(workUpdates.at(-1)?.state, 'work');
+    assert.equal(card.wait, null);
+  } finally {
+    for (const pid of [...approvals.pending.keys()]) approvals.settlePerm(pid);
+  }
+});
