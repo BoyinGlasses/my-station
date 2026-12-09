@@ -116,41 +116,60 @@ async function refreshWaitToday() {
 // Recording: the whole tab when the browser lets us (getDisplayMedia, the person picks this tab), else just the 3D view.
 // MP4 when the browser can encode it (Chrome does), since that is what Facebook and phones play; WebM otherwise.
 export let recorder = null, recChunks = [], recStart = 0, recTimer = null, recAuto = false;
+let recStarting = false;
 async function startRecording() {
+  if (recStarting || recorder) return;
   if (!window.MediaRecorder) { toast(tr('replay.rec.unsupported')); return; }
+  recStarting = true;
   let stream = null, whole = true;
-  if (navigator.mediaDevices?.getDisplayMedia) {
+  try {
+    if (navigator.mediaDevices?.getDisplayMedia) {
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30, displaySurface: 'browser' }, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude' });
+      } catch (e) { if (e?.name === 'NotAllowedError') { toast(tr('replay.rec.canceled')); return; } }
+    }
+    if (!stream) {
+      if (!renderer?.domElement) { toast(tr('world.noWebgl')); return; }
+      stream = renderer.domElement.captureStream(30); whole = false;
+    }
+    const type = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
+    try { recorder = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 10e6 } : undefined); }
+    catch { stream.getTracks().forEach((t) => t.stop()); toast(tr('replay.rec.failed')); return; }
+    recChunks = [];
+    const rec = recorder;
+    rec.ondataavailable = (e) => { if (e.data.size) recChunks.push(e.data); };
+    rec.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const mime = rec.mimeType || type || 'video/webm', ext = mime.includes('mp4') ? 'mp4' : 'webm';
+      const blob = new Blob(recChunks, { type: mime });
+      recChunks = [];
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+      a.download = `my-station-${new Date().toLocaleString('sv-SE').replace(/[: ]/g, '-').slice(0, 16)}.${ext}`;
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+      if (recorder === rec) recorder = null;
+      clearInterval(recTimer); renderRec();
+      toast(tr('replay.rec.saved', { ext: ext.toUpperCase(), size: fmtBytes(blob.size) }));
+    };
+    stream.getVideoTracks()[0]?.addEventListener('ended', stopRecording);
+    // a recording made during a replay starts from the beginning and stops by itself at the end
+    recAuto = replay.on;
+    if (replay.on) { replay.i = 0; replay.clock = 0; seekTo(replay.from); replay.playing = true; replay.ended = false; replay.last = performance.now(); renderReplay(); }
     try {
-      stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30, displaySurface: 'browser' }, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude' });
-    } catch (e) { if (e?.name === 'NotAllowedError') { toast(tr('replay.rec.canceled')); return; } }
+      rec.start(1000);
+    } catch {
+      stream.getTracks().forEach((t) => t.stop());
+      recChunks = [];
+      if (recorder === rec) recorder = null;
+      recAuto = false;
+      clearInterval(recTimer); renderRec();
+      toast(tr('replay.rec.failed'));
+      return;
+    }
+    recStart = performance.now(); clearInterval(recTimer); recTimer = setInterval(renderRec, 500); renderRec();
+    if (!whole) toast(tr('replay.rec.viewOnly'));
+  } finally {
+    recStarting = false;
   }
-  if (!stream) {
-    if (!renderer?.domElement) { toast(tr('world.noWebgl')); return; }
-    stream = renderer.domElement.captureStream(30); whole = false;
-  }
-  const type = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
-  try { recorder = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 10e6 } : undefined); }
-  catch { stream.getTracks().forEach((t) => t.stop()); toast(tr('replay.rec.failed')); return; }
-  recChunks = [];
-  const rec = recorder;
-  rec.ondataavailable = (e) => { if (e.data.size) recChunks.push(e.data); };
-  rec.onstop = () => {
-    stream.getTracks().forEach((t) => t.stop());
-    const mime = rec.mimeType || type || 'video/webm', ext = mime.includes('mp4') ? 'mp4' : 'webm';
-    const blob = new Blob(recChunks, { type: mime });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-    a.download = `my-station-${new Date().toLocaleString('sv-SE').replace(/[: ]/g, '-').slice(0, 16)}.${ext}`;
-    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
-    if (recorder === rec) recorder = null;
-    clearInterval(recTimer); renderRec();
-    toast(tr('replay.rec.saved', { ext: ext.toUpperCase(), size: fmtBytes(blob.size) }));
-  };
-  stream.getVideoTracks()[0]?.addEventListener('ended', stopRecording);
-  // a recording made during a replay starts from the beginning and stops by itself at the end
-  recAuto = replay.on;
-  if (replay.on) { replay.i = 0; replay.clock = 0; seekTo(replay.from); replay.playing = true; replay.ended = false; replay.last = performance.now(); renderReplay(); }
-  rec.start(1000); recStart = performance.now(); clearInterval(recTimer); recTimer = setInterval(renderRec, 500); renderRec();
-  if (!whole) toast(tr('replay.rec.viewOnly'));
 }
 export function stopRecording() { if (recorder && recorder.state !== 'inactive') recorder.stop(); }
 function renderRec() {
