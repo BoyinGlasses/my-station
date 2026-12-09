@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -109,5 +110,21 @@ test('a codex started on the old account: shown as still on it, and its account 
   // (B's own first reading, due a moment after the switch, may land in the log meanwhile: only A's home counts)
   const ofA = fs.readFileSync(path.join(fake, 'calls.log'), 'utf8').split('\n').filter((l) => l.startsWith(`${path.join(root, 'office', a)} `));
   assert.ok(!ofA.some((l) => l.includes('rateLimits')), 'not read while the old panel may refresh it');
+  c.stop();
+});
+
+test('saveLogin failure during login notification marks login failed instead of crashing', async () => {
+  const { c, fake, root } = setup('a@example.com');
+  await c.syncSeat();
+  // Block the destination account home directory with a regular file so writeSecret/mkdir fails
+  const whoB = codexIdentity(fakeAuth('fail@example.com'));
+  const expectedId = crypto.createHash('sha256').update(whoB.key).digest('hex').slice(0, 10);
+  fs.mkdirSync(path.join(root, 'office'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'office', expectedId), 'not-a-dir');
+  fs.writeFileSync(path.join(fake, 'next-login'), 'fail@example.com');
+  c.addStart();
+  assert.ok(await until(() => c.out().login?.state === 'failed'), 'login marked failed cleanly');
+  assert.equal(c.out().login.note, 'writeFailed');
+  assert.equal(idOf(c, 'fail@example.com'), undefined);
   c.stop();
 });

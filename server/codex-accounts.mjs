@@ -229,9 +229,13 @@ export function createCodexAccounts({ dir, seat, bin, procs = async () => [], op
         env: { ...process.env, CODEX_HOME: tmp },
         onNotify: async (method, params) => {
           if (method !== 'account/login/completed') return;
-          if (!params?.success) { end('failed', params?.error || ''); return; }
-          const r = await saveLogin(tmp);
-          L.name = r.name || ''; end(r.ok ? 'done' : 'failed', r.ok ? '' : r.code);
+          try {
+            if (!params?.success) { end('failed', params?.error || ''); return; }
+            const r = await saveLogin(tmp);
+            L.name = r.name || ''; end(r.ok ? 'done' : 'failed', r.ok ? '' : r.code);
+          } catch (e) {
+            end('failed', e?.message || 'writeFailed');
+          }
         },
         onClose: (e) => end('failed', /ENOENT/i.test(e?.message || '') ? 'noCli' : 'exited'),
       });
@@ -258,9 +262,13 @@ export function createCodexAccounts({ dir, seat, bin, procs = async () => [], op
     const who = codexIdentity(auth); if (!who) return { ok: false, code: 'noAuth' };
     let a = st.list.find((x) => x.key === who.key);
     if (a && a.id === seatId) return { ok: true, name: who.email, known: true };   // (the seat's own sign-in stays the one in use)
+    const isNew = !a;
     if (!a) a = addAccount(who);
+    try { await keep(a.id, text); } catch {
+      if (isNew) { st.list = st.list.filter((x) => x !== a); st.order = st.order.filter((x) => x !== a.id); }
+      return { ok: false, code: 'writeFailed' };
+    }
     Object.assign(a, { email: who.email, name: who.name, plan: who.plan || a.plan, note: '' });
-    await keep(a.id, text);
     save(); readSoon(a.id);
     return { ok: true, name: who.email };
   }
