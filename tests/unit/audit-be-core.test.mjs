@@ -512,3 +512,49 @@ test('tasks.stop() stops all active task processes and server shutdown flushes t
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 });
+
+test('guards undoAct rejects concurrent in-flight undo for the same sid with 409', async () => {
+  const { createGuards } = await import('../../server/guards.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'station-guards-undo-'));
+  const target = path.join(dir, 'file.txt');
+  fs.writeFileSync(target, 'before');
+  try {
+    const sess = { id: 'sess-u1', sid: 'sid-u1', name: 'u1', status: 'rest', busy: false };
+    const sessions = new Map([['u1', sess]]);
+    const guards = createGuards({
+      dataDir: dir, prefs: { get: () => null }, tr: (k) => k, sessions, bySid: () => sess,
+      chat: { system: () => {}, byId: () => null, setLoop: () => {}, loopCard: () => null },
+      tasks: { list: () => [], stop: () => false }, runOf: () => null, giveWork: async () => [200, {}], steerTo: async () => [200, {}],
+      pub: (s) => s, broadcast: () => {}, pushOut: () => {}, sysSnapshot: async () => null, sysDur: () => '',
+      tilde: (p) => p, actionLog: path.join(dir, 'actions.log'),
+    });
+    guards.undo.prompt('sid-u1', 'edit file');
+    guards.undo.before('sid-u1', target);
+    fs.writeFileSync(target, 'after');
+    guards.undo.confirm('sid-u1', target);
+    guards.undo.stop('sid-u1');
+
+    // Slow down undo.apply to deterministically overlap two concurrent undoAct calls.
+    const realApply = guards.undo.apply.bind(guards.undo);
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    guards.undo.apply = async (sid) => { await gate; return realApply(sid); };
+
+    const p1 = guards.undoAct({ id: 'sess-u1' }, 'mac');
+    const p2 = guards.undoAct({ id: 'sess-u1' }, 'mac');
+    const [code2, out2] = await p2;
+    assert.equal(code2, 409, 'concurrent undoAct must immediately reject with 409');
+    assert.equal(out2.ok, false);
+    release();
+    const [code1, out1] = await p1;
+    assert.equal(code1, 200);
+    assert.equal(out1.ok, true);
+    assert.equal(fs.readFileSync(target, 'utf8'), 'before');
+    // Backup must still preserve the "after" content, not be overwritten with "before".
+    const backupFile = fs.readdirSync(out1.after).find((f) => f.endsWith('file.txt'));
+    assert.ok(backupFile);
+    assert.equal(fs.readFileSync(path.join(out1.after, backupFile), 'utf8'), 'after');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+});

@@ -60,6 +60,7 @@ export function createGuards({
 
   /* ---------- "Hoàn tác lượt cuối" (server/undo.mjs) ---------- */
   const sessionById = (id) => [...sessions.values()].find((x) => x.id === String(id || '')) || null;
+  const undoBusy = new Set();
   async function undoOut(s) {
     const p = s?.sid ? await undo.plan(s.sid) : null;
     return p ? { ok: true, ...p, files: p.files.map((x) => ({ ...x, file: tilde(x.file) })) } : { ok: false };
@@ -70,8 +71,10 @@ export function createGuards({
       const files = String(b.files || '').slice(0, 2000);
       return s.pid && (s.status !== 'rest' || s.busy) ? steerTo({ sid: s.sid, text: tr('server.undo.tell', { files }) }, who) : giveWork({ sid: s.sid, text: tr('server.undo.tell', { files }) }, who);
     }
-    if (s.status !== 'rest' || s.busy) return [409, { ok: false, message: tr('server.undo.busy', { name: s.title || s.name }) }];
-    const r = await undo.apply(s.sid);
+    if (s.status !== 'rest' || s.busy || undoBusy.has(s.sid)) return [409, { ok: false, message: tr('server.undo.busy', { name: s.title || s.name }) }];
+    undoBusy.add(s.sid);
+    let r;
+    try { r = await undo.apply(s.sid); } finally { undoBusy.delete(s.sid); }
     if (!r.done.length) return [409, { ok: false, message: tr('server.undo.nothing') }];
     chat.system(tr('chat.undo.done', { name: s.title || s.name, n: r.done.length }));
     broadcast({ k: 'sess', s: pub(s) });
