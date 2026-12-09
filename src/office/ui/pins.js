@@ -25,11 +25,13 @@ async function change(id, body) {
   try { return await (await fetch(tq('/api/pins'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, ...body }) })).json(); } catch { return null; }
 }
 
+const onPins = (id) => state.selectedId === id && $('tab-pins')?.getAttribute('aria-selected') === 'true';
+
 /** The tab's body for the open session. */
 export async function renderPins() {
   const id = state.selectedId; if (!id) return;
   const d = await load(id);
-  if (state.selectedId !== id || $('tab-pins').getAttribute('aria-selected') !== 'true') return;   // (another session or tab meanwhile)
+  if (!onPins(id)) return;   // (another session or tab meanwhile)
   draw(id, d);
 }
 function draw(id, d) {
@@ -38,7 +40,7 @@ function draw(id, d) {
   const list = el('ul', 'pins-list');
   for (const p of d?.list || []) {
     const li = el('li'), x = el('button', 'pins-x', '✕'); x.type = 'button'; x.title = tr('drawer.pins.remove'); x.setAttribute('aria-label', tr('drawer.pins.remove'));
-    x.addEventListener('click', async () => { const r = await change(id, { op: 'del', pin: p.id }); if (r?.ok) draw(id, r); else toast(r?.message || tr('drawer.unreachable')); });
+    x.addEventListener('click', async () => { const r = await change(id, { op: 'del', pin: p.id }); if (!r?.ok) { toast(r?.message || tr('drawer.unreachable')); return; } if (onPins(id)) draw(id, r); });
     li.append(el('span', null, p.text), x); list.append(li);
   }
   if (!d?.list?.length) list.append(el('li', 'pins-empty', tr('drawer.pins.empty')));
@@ -52,7 +54,8 @@ function draw(id, d) {
     const r = await change(id, { op: 'add', text });
     add.disabled = false;
     if (!r?.ok) { toast(r?.message || tr('drawer.unreachable'), 6000); return; }
-    draft = ''; draw(id, r); $('ds-body').querySelector('.pins-in')?.focus();
+    draft = ''; if (!onPins(id)) return;
+    draw(id, r); $('ds-body').querySelector('.pins-in')?.focus();
   });
   form.append(input, add);
   box.append(list, form);
