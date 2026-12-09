@@ -14,7 +14,8 @@ import { t as tr } from '../../i18n/index.js';
 const tq = () => (TOKEN ? `?k=${encodeURIComponent(TOKEN)}` : '');
 const post = (path, body) => fetch(`${path}${tq()}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((x) => x.json()).catch(() => null);
 const sent = new Map();   // session id -> [{ text, task, st: 'send' | 'work' | 'done' | 'fail' | 'ask', note }]
-let root, input, sendBtn, sentEl, noteEl, photoEl, fileEl, micBtn, stopMic = null, images = [], allowed = null, allowedAt = 0, poll = 0, onDone = () => {};
+const drafts = new Map();   // session id -> { text, images }
+let root, input, sendBtn, sentEl, noteEl, photoEl, fileEl, picBtn, micBtn, stopMic = null, images = [], activeId = null, allowed = null, allowedAt = 0, poll = 0, onDone = () => {};
 const sids = new Map();   // session id -> its conversation id (the pages' sessions don't carry it: GET /api/tasks lists them)
 
 export const composeHeight = () => (root && !root.hidden ? root.offsetHeight : 0);
@@ -26,10 +27,17 @@ export function setupCompose(host, refreshLog) {
   noteEl = el('p', 'ds-cmp-note'); sentEl = el('ul', 'ds-sent'); photoEl = el('div', 'ds-cmp-photos'); photoEl.hidden = true;
   const row = el('div', 'ds-cmp-row');
   fileEl = el('input'); fileEl.type = 'file'; fileEl.accept = 'image/*'; fileEl.multiple = true; fileEl.hidden = true;
-  const pic = el('button', 'ds-cmp-ib'); pic.type = 'button'; pic.title = tr('chat.task.photo'); pic.setAttribute('aria-label', tr('chat.task.photo')); pic.append(icon('image'));
-  pic.addEventListener('click', () => fileEl.click());
+  picBtn = el('button', 'ds-cmp-ib'); picBtn.type = 'button'; picBtn.title = tr('chat.task.photo'); picBtn.setAttribute('aria-label', tr('chat.task.photo')); picBtn.append(icon('image'));
+  picBtn.addEventListener('click', () => { if (!input.disabled) fileEl.click(); });
   fileEl.addEventListener('change', async () => {
-    for (const f of [...fileEl.files].slice(0, 4 - images.length)) { try { images.push(await shrink(f)); } catch { toast(tr('drawer.compose.badPhoto')); } }
+    const forId = activeId;
+    for (const f of [...fileEl.files].slice(0, 4 - images.length)) {
+      try {
+        const data = await shrink(f);
+        if (activeId !== forId || input.disabled) return;
+        images.push(data);
+      } catch { toast(tr('drawer.compose.badPhoto')); }
+    }
     fileEl.value = ''; drawPhotos(); sync();
   });
   input = el('textarea', 'ds-cmp-in'); input.rows = 1; input.maxLength = 4000; input.enterKeyHint = 'send';
@@ -38,13 +46,19 @@ export function setupCompose(host, refreshLog) {
   micBtn = el('button', 'ds-cmp-ib'); micBtn.type = 'button'; micBtn.title = tr('chat.task.mic'); micBtn.setAttribute('aria-label', tr('chat.task.mic')); micBtn.setAttribute('aria-pressed', 'false'); micBtn.append(icon('mic'));
   micBtn.addEventListener('click', () => { if (stopMic) { stopMic(); stopMic = null; return; } stopMic = dictate(micBtn, input, () => { grow(); sync(); }); });
   sendBtn = el('button', 'ds-cmp-send'); sendBtn.type = 'submit'; sendBtn.title = tr('drawer.compose.send'); sendBtn.setAttribute('aria-label', tr('drawer.compose.send')); sendBtn.append(icon('send'));
-  row.append(pic, fileEl, input, micBtn, sendBtn);
+  row.append(picBtn, fileEl, input, micBtn, sendBtn);
   root.append(noteEl, sentEl, photoEl, row);
   root.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
   host.append(root);
 }
 const grow = () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 120)}px`; };
-function sync() { sendBtn.disabled = !(input.value.trim() || images.length) || allowed === false; }
+function sync() {
+  const off = !!input.disabled;
+  if (picBtn) picBtn.disabled = off;
+  if (micBtn) micBtn.disabled = off;
+  if (off && stopMic) { stopMic(); stopMic = null; }
+  sendBtn.disabled = off || !(input.value.trim() || images.length) || allowed === false || (!DEMO && !sids.has(state.selectedId));
+}
 function drawPhotos() {
   photoEl.hidden = !images.length; photoEl.replaceChildren();
   images.forEach((src, i) => {
@@ -92,31 +106,47 @@ async function steer(m) {
 }
 async function submit() {
   const s = sessions.get(state.selectedId), text = input.value.trim(), sid = sids.get(state.selectedId);
-  if (!s || sendBtn.disabled || (!text && !images.length)) return;
+  if (!s || input.disabled || sendBtn.disabled || (!text && !images.length) || (!DEMO && !sid)) return;
   if (DEMO) { toast(tr('drawer.compose.demo')); return; }
   stopMic?.(); stopMic = null;
   const pics = images.slice(), m = { text, task: '', st: 'send', note: '' };
+  drafts.delete(s.id);
   input.value = ''; images = []; drawPhotos(); grow(); sync();
   sent.set(s.id, [...(sent.get(s.id) || []), m].slice(-6)); drawSent();
   const r = await post('/api/tasks', { sid, text, images: pics, chat: true });
   if (r?.ok) { m.st = 'work'; m.task = r.task?.id || ''; onDone(); }
   else if (r?.code === 'busy' || r?.code === 'macBusy') m.st = 'ask';   // (at work: cut in?)
-  else { m.st = 'fail'; m.note = r?.code === 'notAllowed' ? tr('chat.task.notAllowed') : r?.message || tr('drawer.unreachable'); if (!input.value) { input.value = text; images = pics; drawPhotos(); grow(); sync(); } }
+  else {
+    m.st = 'fail'; m.note = r?.code === 'notAllowed' ? tr('chat.task.notAllowed') : r?.message || tr('drawer.unreachable');
+    if (state.selectedId === s.id) { if (!input.value && !images.length) { input.value = text; images = pics; drawPhotos(); grow(); sync(); } }
+    else if (!drafts.has(s.id)) drafts.set(s.id, { text, images: pics });
+  }
   if (state.selectedId === s.id) drawSent();
 }
 // shown when a session is opened: the box, or a word on why there is none (a phone not allowed to give work yet)
 export async function renderCompose() {
   const s = sessions.get(state.selectedId);
   if (!root) return;
-  root.hidden = !s; if (!s) return;
-  drawSent(); drawPhotos();
+  if (activeId && activeId !== state.selectedId) {
+    if (input.value || images.length) drafts.set(activeId, { text: input.value, images: images.slice() });
+    else drafts.delete(activeId);
+    stopMic?.(); stopMic = null;
+  }
+  root.hidden = !s;
+  if (!s) { activeId = null; input.value = ''; images = []; drawPhotos(); grow(); sync(); return; }
+  if (activeId !== s.id) {
+    activeId = s.id;
+    const d = drafts.get(s.id);
+    input.value = d?.text || ''; images = d ? d.images.slice() : []; grow();
+  }
+  drawSent(); drawPhotos(); sync();
   if (DEMO) allowed = true;
   else if (!sids.has(state.selectedId) || allowed === null || Date.now() - allowedAt > 15000) {
     const id = state.selectedId, r = await fetch(`/api/tasks${tq()}`).then((x) => x.json()).catch(() => null);
     allowed = r?.ok ? !!r.allowed : null; allowedAt = Date.now();
     for (const x of r?.sessions || []) sids.set(x.id, x.sid);
     if (id !== state.selectedId) return;
-    if (!r?.ok) { noteEl.textContent = tr('drawer.unreachable'); noteEl.hidden = false; root.classList.add('is-off'); input.disabled = true; return; }
+    if (!r?.ok) { noteEl.textContent = tr('drawer.unreachable'); noteEl.hidden = false; root.classList.add('is-off'); input.disabled = true; sync(); return; }
   }
   const off = allowed === false, noSid = !sids.has(state.selectedId) && !DEMO;
   noteEl.textContent = off ? tr('chat.task.notAllowed') : noSid ? tr('drawer.compose.noSid') : '';
