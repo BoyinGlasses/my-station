@@ -30,6 +30,7 @@ async function fetchTimeline(range) {
     return buildTimeline(items, from, to);
   }
   const r = await fetch(`/api/timeline?from=${from}&to=${to}${TOKEN ? `&k=${encodeURIComponent(TOKEN)}` : ''}`);
+  if (!r.ok) throw new Error(r.status);
   return r.json();
 }
 async function loadTimeline(range = tl.range) {
@@ -88,7 +89,7 @@ function renderTimeline() {
     });
     for (const [t, k, label] of r.marks) {
       if (k !== 'prompt' && k !== 'fail' && k !== 'deploy') continue;
-      const m = el('div', 'tl-mark'); m.dataset.k = k; m.style.left = pct(t); m.dataset.t = t; m.dataset.label = label || ''; track.append(m);
+      const m = el('div', 'tl-mark'); m.dataset.k = k; m.dataset.r = ri; m.style.left = pct(t); m.dataset.t = t; m.dataset.label = label || ''; track.append(m);
     }
     if (to >= Date.now() - 60e3) { const now = el('div', 'tl-now'); now.style.left = pct(Date.now()); track.append(now); }
     line.append(name, track); box.append(line);
@@ -101,7 +102,7 @@ function renderTimeline() {
 function tlTarget(e) {
   const sp = e.target.closest('.tl-span'), mk = e.target.closest('.tl-mark');
   if (sp) { const r = tl.data.rows[+sp.dataset.r], x = r.spans[+sp.dataset.s]; return { r, t: x[0], title: kindLabel(x[2]), label: x[3], when: `${hhmm(x[0])}–${hhmm(x[1])} · ${fmtSpan(x[1] - x[0])}` }; }
-  if (mk) { const r = tl.data.rows[+mk.closest('.tl-row').querySelector('.tl-span')?.dataset.r || 0]; return { r, t: +mk.dataset.t, title: ['prompt', 'fail', 'deploy'].includes(mk.dataset.k) ? tr(`timeline.mark.${mk.dataset.k}`) : undefined, label: mk.dataset.label, when: hhmm(+mk.dataset.t) }; }
+  if (mk) { const r = tl.data.rows[+mk.dataset.r]; return { r, t: +mk.dataset.t, title: ['prompt', 'fail', 'deploy'].includes(mk.dataset.k) ? tr(`timeline.mark.${mk.dataset.k}`) : undefined, label: mk.dataset.label, when: hhmm(+mk.dataset.t) }; }
   return null;
 }
 // the activity panel shows today's waiting time under its numbers
