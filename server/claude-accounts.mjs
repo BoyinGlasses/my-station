@@ -168,23 +168,26 @@ export function createClaudeAccounts({
     if (Date.now() < usageWait || (!force && planLimits?.source === 'api' && Date.now() - planLimits.at < 110_000)) return Promise.resolve();
     return (planBusy ??= (async () => {
       const login = await osAdapter.claudeLogin();
-      if (!login?.accessToken) { usageNote = loginMissingNote(); return; }
-      const res = await fetchOauthUsage(login.accessToken);
-      if (res.offline) { usageNote = ['server.usage.offline']; }
-      else if (res.status === 429) {
-        usageBackoff = Math.min(30, (usageBackoff || 2.5) * 2);
-        usageWait = Date.now() + Math.max(usageBackoff * 60e3, res.retryAfter * 1000);
-        usageNote = ['server.usage.rateLimited', { n: usageBackoff }];
-        return;
-      } else if (!res.ok) {
-        usageNote = res.status === 401 ? ['server.usage.expired'] : ['server.usage.httpError', { status: res.status }];
-        return;
+      if (!login?.accessToken) {
+        usageNote = loginMissingNote();
       } else {
-        usageBackoff = 0;
-        const body = res.body;
-        try { fs.writeFileSync(path.join(dataDir, 'usage-raw.json'), JSON.stringify({ at: Date.now(), plan: loginAccount(login).plan, keys: Object.keys(body || {}), limits: body?.limits ?? null, five_hour: body?.five_hour ?? null, seven_day: body?.seven_day ?? null, seven_day_opus: body?.seven_day_opus ?? null, seven_day_sonnet: body?.seven_day_sonnet ?? null }, null, 1)); } catch { /* best effort */ }
-        usageNote = null;
-        setLimits(usageWindows(body), 'api', loginAccount(login));
+        const res = await fetchOauthUsage(login.accessToken);
+        if (res.offline) {
+          usageNote = ['server.usage.offline'];
+        } else if (res.status === 429) {
+          usageBackoff = Math.min(30, (usageBackoff || 2.5) * 2);
+          const ms = Math.max(usageBackoff * 60e3, res.retryAfter * 1000);
+          usageWait = Date.now() + ms;
+          usageNote = ['server.usage.rateLimited', { n: Math.ceil(ms / 60e3) }];
+        } else if (!res.ok) {
+          usageNote = res.status === 401 ? ['server.usage.expired'] : ['server.usage.httpError', { status: res.status }];
+        } else {
+          usageBackoff = 0;
+          const body = res.body;
+          try { fs.writeFileSync(path.join(dataDir, 'usage-raw.json'), JSON.stringify({ at: Date.now(), plan: loginAccount(login).plan, keys: Object.keys(body || {}), limits: body?.limits ?? null, five_hour: body?.five_hour ?? null, seven_day: body?.seven_day ?? null, seven_day_opus: body?.seven_day_opus ?? null, seven_day_sonnet: body?.seven_day_sonnet ?? null }, null, 1)); } catch { /* best effort */ }
+          usageNote = null;
+          setLimits(usageWindows(body), 'api', loginAccount(login));
+        }
       }
       if (usageNote) broadcast({ k: 'limits', limits: limitsOut(), note: noteText() });
     })().finally(() => { planBusy = null; }));
