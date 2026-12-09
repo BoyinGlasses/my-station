@@ -133,3 +133,35 @@ test('LRU-caps tracked sessions and removes stale startup dirs older than 24h', 
   assert.ok(!fs.existsSync(staleDir));
   assert.ok(fs.existsSync(freshDir));
 });
+
+test('failed restore leaves turn retryable instead of marking undone', async (t) => {
+  const { u, f } = setup(t);
+  fs.writeFileSync(f('retry.txt'), 'original');
+  u.prompt('sess-retry', 'edit');
+  u.before('sess-retry', f('retry.txt'));
+  // Replace target file with a directory to force writeFile EISDIR failure
+  fs.unlinkSync(f('retry.txt'));
+  fs.mkdirSync(f('retry.txt'));
+  const r1 = await u.apply('sess-retry');
+  assert.equal(r1.done.length, 0);
+  assert.equal((await u.plan('sess-retry')).undone, 0);
+  // Clear blocker and retry restore
+  fs.rmdirSync(f('retry.txt'));
+  const r2 = await u.apply('sess-retry');
+  assert.equal(r2.done.length, 1);
+  assert.equal(fs.readFileSync(f('retry.txt'), 'utf8'), 'original');
+  assert.ok((await u.plan('sess-retry')).undone);
+});
+
+test('dedupes paths case-insensitively on win32', (t) => {
+  if (process.platform !== 'win32') return;
+  const { u, f } = setup(t);
+  fs.writeFileSync(f('MixedCase.txt'), 'v1');
+  u.prompt('sess-win', 'case test');
+  u.before('sess-win', f('MixedCase.txt'));
+  u.before('sess-win', f('mixedcase.txt'));
+  assert.equal(u.info('sess-win').n, 1);
+  u.confirm('sess-win', f('MIXEDCASE.TXT'));
+  u.reject('sess-win', f('mixedcase.txt'));
+  assert.equal(u.info('sess-win').n, 1);
+});

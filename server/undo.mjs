@@ -20,6 +20,8 @@ export function createUndo({ dir, now = Date.now, maxBytes = 5e6, keep = 3, maxS
   const turns = new Map();   // session id -> [{ id, prompt, at, end, files: [{ file, existed, kept, big }], undone }] (newest last)
   const last = (sid) => turns.get(sid)?.at(-1) || null;
   const turnDir = (sid, t) => path.join(dir, sid, t.id);
+  const keyOf = (f) => (process.platform === 'win32' ? path.normalize(String(f)).toLowerCase() : String(f));
+  const sameFile = (a, b) => keyOf(a) === keyOf(b);
 
   // Non-blocking startup cleanup of orphaned snapshot dirs older than 24h.
   fsp.readdir(dir, { withFileTypes: true }).then((ents) => Promise.all(ents.map(async (e) => {
@@ -45,7 +47,7 @@ export function createUndo({ dir, now = Date.now, maxBytes = 5e6, keep = 3, maxS
   }
   /** Before a file tool writes `file` (synchronous: the copy is made before Claude Code writes). */
   function before(sid, file) {
-    const t = last(sid); if (!t || !file || t.undone || t.files.some((x) => x.file === file)) return;
+    const t = last(sid); if (!t || !file || t.undone || t.files.some((x) => sameFile(x.file, file))) return;
     let st = null; try { st = fs.lstatSync(file); } catch { /* not there yet: a new file */ }
     if (st && (st.isSymbolicLink() || !st.isFile())) return;
     const x = { file, existed: !!st, kept: null, big: false, confirmed: false };
@@ -58,13 +60,13 @@ export function createUndo({ dir, now = Date.now, maxBytes = 5e6, keep = 3, maxS
   /** Mark a file write as having completed (PostToolUse). */
   function confirm(sid, file) {
     const t = last(sid); if (!t || !file) return;
-    const x = t.files.find((f) => f.file === file);
+    const x = t.files.find((f) => sameFile(f.file, file));
     if (x) x.confirmed = true;
   }
   /** Drop an unconfirmed snapshot when a tool call was denied or failed before writing. */
   function reject(sid, file) {
     const t = last(sid); if (!t || !file || t.undone) return;
-    const idx = t.files.findIndex((f) => f.file === file && !f.confirmed);
+    const idx = t.files.findIndex((f) => sameFile(f.file, file) && !f.confirmed);
     if (idx < 0) return;
     const [x] = t.files.splice(idx, 1);
     if (x.kept) fsp.rm(x.kept, { force: true }).catch(() => {});
@@ -101,12 +103,12 @@ export function createUndo({ dir, now = Date.now, maxBytes = 5e6, keep = 3, maxS
       try { await fsp.copyFile(s.file, path.join(after, `${i + 1}-${path.basename(s.file)}`)); } catch { /* (a file deleted since: nothing to keep) */ }
       try {
         if (s.action === 'delete') await fsp.unlink(s.file);
-        else await fsp.writeFile(s.file, await fsp.readFile(t.files.find((x) => x.file === s.file).kept));
+        else await fsp.writeFile(s.file, await fsp.readFile(t.files.find((x) => sameFile(x.file, s.file)).kept));
         done.push(s);
       } catch { /* left as it was */ }
     }
     if (steps.length) await fsp.writeFile(path.join(after, 'manifest.json'), JSON.stringify({ prompt: t.prompt, at: t.at, files: steps.map((s, i) => ({ file: s.file, was: s.action, kept: `${i + 1}-${path.basename(s.file)}` })) }, null, 2)).catch(() => {});
-    t.undone = now();
+    if (!steps.length || done.length === steps.length) t.undone = now();
     return { done, after: steps.length ? after : null };
   }
   /** For the session's pub: how many files the last turn's file tools touched, and whether it was undone. Cheap. */
