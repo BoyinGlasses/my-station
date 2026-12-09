@@ -558,3 +558,63 @@ test('guards undoAct rejects concurrent in-flight undo for the same sid with 409
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 });
+
+test('readJson and readForm reject oversized Content-Length and streamed overflow while destroying req', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { readJson, readForm } = await import('../../server/auth.mjs');
+
+  const mkReq = (headers = {}) => {
+    const req = new EventEmitter();
+    req.headers = headers;
+    req.destroyed = false;
+    req.destroy = () => { req.destroyed = true; };
+    return req;
+  };
+
+  // Content-Length > max destroys immediately
+  const r1 = mkReq({ 'content-length': '100' });
+  assert.equal(await readJson(r1, 32), null);
+  assert.equal(r1.destroyed, true);
+
+  // Streamed valid JSON prefix + oversized trailing bytes must NOT parse truncated prefix
+  const r2 = mkReq({});
+  const p2 = readJson(r2, 32);
+  r2.emit('data', Buffer.from('{"ok":true}'));
+  r2.emit('data', Buffer.from(' '.repeat(40)));
+  r2.emit('end');
+  assert.equal(await p2, null);
+  assert.equal(r2.destroyed, true);
+
+  // Valid JSON within limit succeeds
+  const r3 = mkReq({ 'content-length': '11' });
+  const p3 = readJson(r3, 32);
+  r3.emit('data', Buffer.from('{"ok":true}'));
+  r3.emit('end');
+  assert.deepEqual(await p3, { ok: true });
+  assert.equal(r3.destroyed, false);
+
+  // readForm Content-Length > max destroys immediately and resolves empty
+  const f1 = mkReq({ 'content-length': '100' });
+  const out1 = await readForm(f1, 20);
+  assert.equal(out1.toString(), '');
+  assert.equal(f1.destroyed, true);
+
+  // readForm streamed overflow destroys and resolves empty instead of returning truncated prefix
+  const f2 = mkReq({});
+  const fp2 = readForm(f2, 20);
+  f2.emit('data', Buffer.from('pin=482913'));
+  f2.emit('data', Buffer.from(`&pad=${'a'.repeat(30)}`));
+  f2.emit('end');
+  const out2 = await fp2;
+  assert.equal(out2.get('pin'), null);
+  assert.equal(f2.destroyed, true);
+
+  // Valid form within limit succeeds
+  const f3 = mkReq({});
+  const fp3 = readForm(f3, 32);
+  f3.emit('data', Buffer.from('pin=482913&keep=1'));
+  f3.emit('end');
+  const out3 = await fp3;
+  assert.equal(out3.get('pin'), '482913');
+  assert.equal(out3.get('keep'), '1');
+});

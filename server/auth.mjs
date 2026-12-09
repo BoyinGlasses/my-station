@@ -36,10 +36,23 @@ export function pinWeak(p) {
 
 export function readJson(req, max = 64_000) {
   return new Promise((resolve) => {
-    const chunks = []; let size = 0;
-    req.on('data', (c) => { size += c.length; if (size <= max) chunks.push(c); });
-    req.on('error', () => resolve(null));
-    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { resolve(null); } });
+    let settled = false, size = 0, over = false;
+    const chunks = [];
+    const finish = (v) => { if (settled) return; settled = true; resolve(v); };
+    req.on('error', () => finish(null));
+    const cl = Number(req.headers?.['content-length']);
+    if (Number.isFinite(cl) && cl > max) { over = true; req.destroy?.(); finish(null); return; }
+    req.on('data', (c) => {
+      if (over) return;
+      const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
+      size += buf.length;
+      if (size > max) { over = true; chunks.length = 0; req.destroy?.(); finish(null); return; }
+      chunks.push(buf);
+    });
+    req.on('end', () => {
+      if (over) { finish(null); return; }
+      try { finish(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { finish(null); }
+    });
   });
 }
 
@@ -54,10 +67,20 @@ export function withJson(req, res, fn, max = 64_000) {
 
 export function readForm(req, max = 2_000) {
   return new Promise((resolve) => {
-    let body = '';
-    req.on('data', (c) => { if (body.length <= max) body += c; });
-    req.on('error', () => resolve(new URLSearchParams()));
-    req.on('end', () => resolve(new URLSearchParams(body.slice(0, max))));
+    let settled = false, size = 0, over = false;
+    const chunks = [];
+    const finish = (v) => { if (settled) return; settled = true; resolve(v); };
+    req.on('error', () => finish(new URLSearchParams()));
+    const cl = Number(req.headers?.['content-length']);
+    if (Number.isFinite(cl) && cl > max) { over = true; req.destroy?.(); finish(new URLSearchParams()); return; }
+    req.on('data', (c) => {
+      if (over) return;
+      const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
+      size += buf.length;
+      if (size > max) { over = true; chunks.length = 0; req.destroy?.(); finish(new URLSearchParams()); return; }
+      chunks.push(buf);
+    });
+    req.on('end', () => finish(over ? new URLSearchParams() : new URLSearchParams(Buffer.concat(chunks).toString('utf8'))));
   });
 }
 
